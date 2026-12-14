@@ -6,11 +6,11 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' }, pingInterval: 20000, pingTimeout: 45000, connectTimeout: 20000, maxHttpBufferSize: 1e6, perMessageDeflate: false });
 app.use(express.static(__dirname + '/public'));
-app.get('/health', (_req, res) => res.json({ ok: true, game: '赵云与阿斗·双人共守', version: '0.5.0-landscape-stability' }));
+app.get('/health', (_req, res) => res.json({ ok: true, game: '赵云与阿斗·双人共守', version: '0.6.0-vertical-stability' }));
 
-const COLS = 16, ROWS = 11, MAX_LEVEL = 6;
+const COLS = 12, ROWS = 9, MAX_LEVEL = 6;
 // 中央公共道路：浅 S 形路线，左右行进；双方在道路两侧拥有镜像建造区。
-const PATH = [[0,5],[1,5],[2,4],[3,3],[4,3],[5,4],[6,5],[7,6],[8,7],[9,7],[10,6],[11,5],[12,4],[13,3],[14,3],[15,4]].map(([x,y])=>({x,y}));
+const PATH = [[0,4],[1,4],[2,3],[3,3],[4,3],[5,4],[6,4],[7,5],[8,5],[9,5],[10,4],[11,4]].map(([x,y])=>({x,y}));
 const PATH_SET = new Set(PATH.map(p => `${p.x},${p.y}`));
 // 对角转弯处增加路肩格，视觉上道路连续，且这些格同样不可建造。
 for(let i=1;i<PATH.length;i++){const a=PATH[i-1],b=PATH[i];if(a.y!==b.y)PATH_SET.add(`${b.x},${a.y}`);}
@@ -28,7 +28,7 @@ function ownerFor(x,y){
 // 两位玩家各6格，紧邻怪物出生段，并关于公共道路镜像对称。
 const INITIAL_OPEN = new Set([
   '0,2','1,2','2,2','0,3','1,3','2,3',
-  '0,8','1,8','2,8','0,7','1,7','2,7'
+  '0,6','1,6','2,6','0,5','1,5','2,5'
 ]);
 
 const HEROES = [

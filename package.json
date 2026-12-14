@@ -1,8 +1,8 @@
 {
   "name": "zhao-yun-and-ado-dual-defense-v2",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
-  "description": "赵云与阿斗：双人横屏合作塔防 V2（加宽曲线路线、稳定性优化）",
+  "description": "赵云与阿斗：双人竖屏合作塔防 V2（恢复12×9地图、敌人路径坐标修复）",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
