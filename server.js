@@ -4,13 +4,13 @@ const http = require('http');
 const { Server } = require('socket.io');
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*' } });
+const io = new Server(server, { cors: { origin: '*' }, pingInterval: 20000, pingTimeout: 45000, connectTimeout: 20000, maxHttpBufferSize: 1e6, perMessageDeflate: false });
 app.use(express.static(__dirname + '/public'));
-app.get('/health', (_req, res) => res.json({ ok: true, game: '赵云与阿斗·双人共守', version: '0.4.0-curved-fx' }));
+app.get('/health', (_req, res) => res.json({ ok: true, game: '赵云与阿斗·双人共守', version: '0.5.0-landscape-stability' }));
 
-const COLS = 12, ROWS = 9, MAX_LEVEL = 6;
+const COLS = 16, ROWS = 11, MAX_LEVEL = 6;
 // 中央公共道路：浅 S 形路线，左右行进；双方在道路两侧拥有镜像建造区。
-const PATH = [[0,4],[1,4],[2,3],[3,3],[4,3],[5,4],[6,4],[7,5],[8,5],[9,5],[10,4],[11,4]].map(([x,y])=>({x,y}));
+const PATH = [[0,5],[1,5],[2,4],[3,3],[4,3],[5,4],[6,5],[7,6],[8,7],[9,7],[10,6],[11,5],[12,4],[13,3],[14,3],[15,4]].map(([x,y])=>({x,y}));
 const PATH_SET = new Set(PATH.map(p => `${p.x},${p.y}`));
 // 对角转弯处增加路肩格，视觉上道路连续，且这些格同样不可建造。
 for(let i=1;i<PATH.length;i++){const a=PATH[i-1],b=PATH[i];if(a.y!==b.y)PATH_SET.add(`${b.x},${a.y}`);}
@@ -27,8 +27,8 @@ function ownerFor(x,y){
 }
 // 两位玩家各6格，紧邻怪物出生段，并关于公共道路镜像对称。
 const INITIAL_OPEN = new Set([
-  '0,2','1,2','2,2','0,3','1,3','0,1',
-  '0,6','1,6','2,6','0,5','1,5','0,7'
+  '0,2','1,2','2,2','0,3','1,3','2,3',
+  '0,8','1,8','2,8','0,7','1,7','2,7'
 ]);
 
 const HEROES = [
@@ -166,6 +166,7 @@ function newRoomState() {
 function cellAt(st,x,y){return st.cells[y*COLS+x];}
 function addNotice(room,msg){room.state.notices.unshift({t:Date.now(),msg});room.state.notices=room.state.notices.slice(0,30);io.to(room.code).emit('notice',msg);}
 function emitRoom(room){
+  room.lastEmitAt=Date.now();room.lastActivity=room.lastEmitAt;
   room.state.connectedPlayers=room.sockets.filter(Boolean).length;
   // Send each player their own shop only; battle state and both gold balances stay shared.
   room.sockets.forEach((socketId,viewer)=>{if(!socketId)return;const view=JSON.parse(JSON.stringify(room.state));view.players.forEach((p,index)=>{if(index!==viewer)p.shop=[];});io.to(socketId).emit('gameState',view);});
@@ -427,15 +428,24 @@ function tickRoom(room, now){
     if(st.wave===20){st.status='victory';st.phase='ended';addNoticeByState(st,'恭喜！成功守住20波，获得胜利！');}
     changed=true;
   }
-  if(changed)emitRoom(room);
+  if(changed && now-(room.lastTickEmitAt||0)>=400){room.lastTickEmitAt=now;emitRoom(room);}
 }
 
 function validRoomAction(socket, code){const r=rooms.get(String(code||'').toUpperCase());if(!r||socket.data.room!==r.code||socket.data.player==null)return null;return r;}
-function join(socket,code,room){const slot=room.sockets.findIndex(s=>!s);if(slot<0)return socket.emit('errorMsg','房间已满。');room.sockets[slot]=socket.id;socket.join(code);socket.data.room=code;socket.data.player=slot;socket.emit('roomJoined',{room:code,player:slot});emitRoom(room);if(room.sockets.filter(Boolean).length===2)addNotice(room,'两名玩家已加入！共用S形公共道路，分别负责道路两侧的镜像建造区。');}
+function join(socket,code,room){const slot=room.sockets.findIndex(s=>!s);if(slot<0)return socket.emit('errorMsg','房间已满。');room.sockets[slot]=socket.id;socket.join(code);socket.data.room=code;socket.data.player=slot;socket.emit('roomJoined',{room:code,player:slot,token:room.rejoinTokens[slot]});emitRoom(room);if(room.sockets.filter(Boolean).length===2)addNotice(room,'两名玩家已加入！共用加宽S形公共道路，分别负责道路两侧的镜像建造区。');}
 
 io.on('connection',socket=>{
-  socket.on('createRoom',()=>{let code;do{code=roomCode();}while(rooms.has(code));const room={code,state:newRoomState(),sockets:[null,null],spawnQueue:[],nextSpawnAt:0,bossSpawnAt:0};rooms.set(code,room);join(socket,code,room);});
+  socket.on('createRoom',()=>{let code;do{code=roomCode();}while(rooms.has(code));const room={code,state:newRoomState(),sockets:[null,null],rejoinTokens:[roomCode()+roomCode(),roomCode()+roomCode()],spawnQueue:[],nextSpawnAt:0,bossSpawnAt:0,lastActivity:Date.now()};rooms.set(code,room);join(socket,code,room);});
   socket.on('joinRoom',raw=>{const code=String(raw||'').trim().toUpperCase();const room=rooms.get(code);if(!room)return socket.emit('errorMsg','房间不存在，请检查房间号。');if(room.sockets.filter(Boolean).length>=2)return socket.emit('errorMsg','房间已满。');join(socket,code,room);});
+  socket.on('rejoinRoom',d=>{
+    const room=rooms.get(String(d?.room||'').toUpperCase());
+    const slot=Number(d?.player);
+    if(!room||!(slot===0||slot===1)||room.rejoinTokens?.[slot]!==d?.token)return socket.emit('errorMsg','重连失败，请重新加入房间。');
+    if(room.sockets[slot]&&room.sockets[slot]!==socket.id)return socket.emit('errorMsg','该玩家位置已被占用。');
+    room.sockets[slot]=socket.id;socket.join(room.code);socket.data.room=room.code;socket.data.player=slot;
+    socket.emit('roomJoined',{room:room.code,player:slot,token:room.rejoinTokens[slot],reconnected:true});emitRoom(room);
+    addNotice(room,`玩家${slot+1}已重新连接。`);
+  });
   socket.on('startWave',d=>{const r=validRoomAction(socket,d?.room);if(!r)return;const error=startWave(r);if(error)socket.emit('notice',error);emitRoom(r);});
   socket.on('refreshShop',d=>{const r=validRoomAction(socket,d?.room);if(!r)return;const st=r.state,p=socket.data.player,pl=st.players[p];if(st.status!=='playing')return socket.emit('notice','本局已经结束，不能刷新商店。');if(pl.gold<pl.refreshCost)return socket.emit('notice',`金币不足，需要${pl.refreshCost}金币。`);pl.gold-=pl.refreshCost;pl.refreshes++;const paid=pl.refreshCost;pl.refreshCost++;pl.shop=makeShop(st.heroPool,st);addNotice(r,`玩家${p+1}刷新了自己的商店，花费${paid}金币。`);emitRoom(r);});
   socket.on('claimOffer',d=>{const r=validRoomAction(socket,d?.room);if(!r)return;const st=r.state,p=socket.data.player,pl=st.players[p];if(st.status!=='playing')return socket.emit('notice','本局已经结束，不能操作地图。');const offer=pl.shop.find(o=>o.id===d.offerId);if(!offer)return socket.emit('notice','这个商品已经不在商店里了。');
@@ -456,6 +466,16 @@ io.on('connection',socket=>{
     if(tile.kind==='letter')checkHeroMerge(st,p,c.y);
     addNotice(r,offer.kind==='unit'?`玩家${p+1}放置了${offer.value}。`:`玩家${p+1}放置了字卡「${offer.value}」。`);emitRoom(r);
   });
+  socket.on('discardLetter',d=>{
+    const r=validRoomAction(socket,d?.room);if(!r)return;
+    const st=r.state,p=socket.data.player;
+    if(st.status!=='playing')return socket.emit('notice','本局已经结束，不能操作地图。');
+    const c=st.cells.find(c=>c.id===d.cellId);
+    if(!c||c.owner!==p||!c.tile||c.tile.kind!=='letter')return socket.emit('notice','回收桶只能丢弃自己区域内未合成的英雄字卡。');
+    const ch=c.tile.char;c.tile=null;
+    addNotice(r,`玩家${p+1}丢弃了字卡「${ch}」，不返还金币。`);
+    emitRoom(r);
+  });
   socket.on('moveUnit',d=>{const r=validRoomAction(socket,d?.room);if(!r)return;const st=r.state,p=socket.data.player;if(st.status!=='playing')return;const from=st.cells.find(c=>c.id===d.from),to=st.cells.find(c=>c.id===d.to);if(!from||!to||from.owner!==p||to.owner!==p||!from.tile||!to.open||PATH_SET.has(cellKey(to.x,to.y)))return socket.emit('notice','只能移动自己区域内的单位到空的已开荒格子。');
     if(!to.tile){to.tile=from.tile;from.tile=null;to.tile.x=to.x;to.tile.y=to.y;if(to.tile.kind==='letter')checkHeroMerge(st,p,to.y);emitRoom(r);return;}
     const a=from.tile,b=to.tile;
@@ -472,4 +492,8 @@ io.on('connection',socket=>{
 });
 setInterval(()=>{const now=Date.now();for(const room of rooms.values())tickRoom(room,now);},200);
 const PORT=process.env.PORT||3000;
-server.listen(PORT,()=>console.log(`赵云与阿斗 server listening on ${PORT}`));
+server.keepAliveTimeout=65000;
+server.headersTimeout=66000;
+server.listen(PORT,'0.0.0.0',()=>console.log(`赵云与阿斗 V2 listening on ${PORT}`));
+// Drop abandoned empty rooms after two hours to prevent unbounded memory growth.
+setInterval(()=>{const now=Date.now();for(const [code,room] of rooms){if(!room.sockets.some(Boolean)&&now-(room.lastActivity||room.state.createdAt)>2*60*60*1000)rooms.delete(code);}},10*60*1000).unref();

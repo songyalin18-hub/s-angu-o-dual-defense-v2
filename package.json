@@ -1,10 +1,18 @@
 {
   "name": "zhao-yun-and-ado-dual-defense-v2",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
-  "description": "赵云与阿斗：双人合作塔防 V2",
+  "description": "赵云与阿斗：双人横屏合作塔防 V2（加宽曲线路线、稳定性优化）",
   "main": "server.js",
-  "scripts": {"start": "node server.js", "check": "node --check server.js"},
-  "engines": {"node": ">=18"},
-  "dependencies": {"express": "^4.21.2", "socket.io": "^4.8.1"}
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
 }
