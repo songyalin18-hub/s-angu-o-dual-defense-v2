@@ -11,7 +11,7 @@
 .top{padding:12px 15px 10px;background:linear-gradient(125deg,#263b34,#405e4d);color:#f7eddb;display:flex;gap:12px;align-items:center;justify-content:space-between;border-bottom:3px solid #b78b4b}.brand h1{font-size:20px;letter-spacing:2px;margin:0}.brand small{display:block;color:#d7c6a7;font-size:11px;margin-top:3px}.conn{font-size:12px;white-space:nowrap;color:#e8d9bb}.dot{display:inline-block;width:8px;height:8px;background:#d4a34c;border-radius:50%;margin-right:5px}.main{padding:12px}.lobby{max-width:560px;margin:26px auto}.intro{background:linear-gradient(145deg,#e7d3b5,#f8efdf);border:1px solid #a68e6d;border-radius:16px;padding:22px;text-align:center;box-shadow:0 4px 12px #34231316}.intro .seal{font-size:40px}.intro h2{margin:6px 0;font-size:24px}.intro p{font-size:13px;color:#756550;line-height:1.65}.card{border:1px solid #b7a184;background:#fff7e9;padding:15px;border-radius:13px;margin:13px 0}.card h3{margin:0 0 9px;font-size:16px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.btn{border:1px solid #574432;border-radius:9px;padding:10px 13px;background:#f9efdf;box-shadow:0 2px 0 #594733;font-weight:700}.btn:active{transform:translateY(1px);box-shadow:none}.btn.primary{background:#8e4c35;color:#fff8e8;border-color:#653526}.btn:disabled{opacity:.45;cursor:not-allowed}.textInput{border:1px solid #9b8669;background:#fffdf6;border-radius:9px;padding:11px;min-width:0;flex:1;text-transform:uppercase}.muted{color:#837561;font-size:12px}.hidden{display:none!important}
 #game{display:none}.hud{display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;margin-bottom:9px}.hudbox{background:#fff6e7;border:1px solid #ad9776;border-radius:10px;text-align:center;padding:8px 5px;min-width:0}.hudbox b{display:block;font-size:15px}.hudbox small{font-size:10px;color:#826d53}.players{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:9px}.player{border:1px solid #9b876b;border-radius:10px;padding:8px;background:#fff7e8;min-width:0}.player.me{outline:2px solid #9a6339;background:#fff2d8}.playerline{display:flex;justify-content:space-between;gap:5px;font-weight:700;font-size:12px}.playerline span:last-child{white-space:nowrap}.ownerTag{font-size:10px;color:#6e806c}.boardTitle{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:9px 2px 6px}.boardTitle b{font-size:14px}.boardTitle small{font-size:10px;color:#796b57}.boardWrap{position:relative;border:2px solid #56432f;background:#b9a88f;padding:5px;border-radius:8px;box-shadow:inset 0 0 0 2px #e8d8bf}.board{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:2px;position:relative;touch-action:manipulation}.cell{aspect-ratio:1/1;min-width:0;position:relative;border:1px solid #92816b;border-radius:2px;background:#e5decc;display:flex;align-items:center;justify-content:center;padding:0;overflow:hidden}.cell.zone0{background:#d2dfd0}.cell.zone1{background:#c7d8d0}.cell.locked{background:repeating-linear-gradient(135deg,#c5b89f,#c5b89f 4px,#b8aa91 4px,#b8aa91 8px);border-color:#a2927b}.cell.path{background:#b6a18a;border-color:#88715d;box-shadow:inset 0 0 0 1px #d4c2a8}.cell.path.start:before{content:'出';font-size:9px;color:#fff9ec;background:#86543b;border-radius:3px;padding:1px 2px}.cell.path.goal:before{content:'门';font-size:9px;color:#fff9ec;background:#8f342d;border-radius:3px;padding:1px 2px}.cell.open:active{filter:brightness(.94)}.cell.mine{outline:1px solid #b88b4a;outline-offset:-2px}.tileText{font-family:serif;font-weight:900;font-size:clamp(13px,3vw,23px);line-height:1;color:#28231a;text-shadow:0 1px #fff9}.tileSub{position:absolute;right:1px;bottom:0;font-size:8px;color:#453b2e;background:#f5e9d2cc;line-height:1.1}.heroTile{background:#ead4a0!important;border:2px solid #aa763a}.letterTile{background:#fff9e7!important}.enemyMark{position:absolute;inset:1px;background:#922d27e8;border-radius:50%;color:white;display:flex;align-items:center;justify-content:center;font-size:clamp(9px,2vw,15px);font-weight:900;border:1px solid #f6d9a3;z-index:3}
 /* Shared combat FX layer: server events drive the same animations on both clients. */
-#enemyLayer{position:absolute;inset:7px;pointer-events:none;z-index:8;overflow:visible}.enemyMark{position:absolute!important;inset:auto!important;right:auto!important;bottom:auto!important;width:5.8%!important;height:auto!important;aspect-ratio:1}.enemyMark.boss{width:6.5%!important}#combatFx{position:absolute;inset:7px;z-index:12;pointer-events:none;overflow:visible}
+#enemyLayer,#combatFx{position:absolute;left:5px;top:5px;width:0;height:0;pointer-events:none;overflow:visible}#enemyLayer{z-index:8}#combatFx{z-index:12}.enemyMark{position:absolute!important;inset:auto!important;right:auto!important;bottom:auto!important;width:5.8%!important;height:auto!important;aspect-ratio:1}.enemyMark.boss{width:6.5%!important}
 .fx-origin{position:absolute;width:1px;height:1px;transform:translate(-50%,-50%);}
 .fx-streak{position:absolute;left:0;top:0;height:5px;border-radius:99px;transform-origin:left center;filter:drop-shadow(0 0 4px currentColor);animation:fxStreak 230ms ease-out both}
 .fx-streak.sword{height:7px;background:linear-gradient(90deg,#fff9d8,#ffd45b,#e85d35);clip-path:polygon(0 65%,100% 0,86% 72%,0 100%);}
@@ -84,7 +84,7 @@
   <div class="section"><div class="sectionHead"><b>战况记录</b><span class="muted" id="roomLabel">房间 -</span></div><div class="notice" id="notice"></div></div>
 </section>
 </main>
-<div class="footer">赵云与阿斗 · 双人横屏合作守城</div>
+<div class="footer">赵云与阿斗 · 双人竖屏合作守城</div>
 </div>
 <div id="endOverlay" class="overlay hidden"><div class="modal"><div style="font-size:42px" id="endIcon">🏯</div><h2 id="endTitle">本局结束</h2><p id="endText"></p><button class="btn primary" onclick="location.reload()">返回房间入口</button></div></div>
 <script src="/socket.io/socket.io.js"></script>
@@ -165,16 +165,31 @@ function renderBoard(){
   }
   renderEnemies();
 }
+function syncOverlayLayers(){
+  const board=$('board'),wrap=board?.parentElement;
+  if(!board||!wrap)return;
+  const br=board.getBoundingClientRect(),wr=wrap.getBoundingClientRect();
+  for(const id of ['enemyLayer','combatFx']){
+    const layer=$(id);if(!layer)continue;
+    layer.style.left=(br.left-wr.left)+'px';
+    layer.style.top=(br.top-wr.top)+'px';
+    layer.style.width=br.width+'px';
+    layer.style.height=br.height+'px';
+  }
+}
 function renderEnemies(){
+  syncOverlayLayers();
   const layer=$('enemyLayer'),alive=new Set();
   state.enemies.forEach(e=>{
     alive.add(e.id);let marker=enemyNodes.get(e.id);
     if(!marker){marker=make('div','enemyMark'+(e.isBoss?' boss':''),e.isBoss?'王':e.type==='骑兵'?'骑':'敌');const hp=make('span','enemyCount');const bar=make('i');hp.append(bar);marker.append(hp);layer.append(marker);enemyNodes.set(e.id,marker);}
-    const pos=pathXY(e.pathPos);marker.style.left=((pos.x+.5)/12*100)+'%';marker.style.top=((pos.y+.5)/9*100)+'%';marker.style.transform='translate(-50%,-50%)';
+    const pos=pathXY(e.pathPos),point=boardPoint(pos.x,pos.y);
+    if(point){marker.style.left=point.x+'px';marker.style.top=point.y+'px';marker.style.transform='translate(-50%,-50%)';}
     marker.querySelector('.enemyCount i').style.width=Math.max(0,e.hp/e.maxHp*100)+'%';
   });
   for(const [id,node] of enemyNodes){if(!alive.has(id)){node.remove();enemyNodes.delete(id);}}
 }
+window.addEventListener('resize',()=>{syncOverlayLayers();if(state)renderEnemies();});
 function renderShop(){const box=$('shop');box.innerHTML='';const offers=state.players[player].shop||[];
   for(let i=0;i<5;i++){
     const o=offers[i];if(!o){box.append(make('div','emptyOffer','已领取'));continue;}
@@ -187,10 +202,11 @@ function renderBoss(){const b=$('bossBanner');const boss=state.enemies.find(e=>e
 function renderNotices(){const n=$('notice');n.innerHTML='';(state.notices||[]).slice(0,12).forEach(x=>n.append(make('div','',`• ${x.msg||x}`)));}
 function boardPoint(x,y){
   const board=$('board'),layer=$('combatFx');if(!board||!layer)return null;
-  const gx=Math.max(0,Math.min(15,x)),gy=Math.max(0,Math.min(10,y));
-  const x0=Math.floor(gx),x1=Math.min(15,x0+1),y0=Math.floor(gy),y1=Math.min(10,y0+1);
+  const gx=Math.max(0,Math.min(11,Number(x)||0)),gy=Math.max(0,Math.min(8,Number(y)||0));
+  const x0=Math.floor(gx),x1=Math.min(11,x0+1),y0=Math.floor(gy),y1=Math.min(8,y0+1);
   const center=(cx,cy)=>{const el=board.querySelector(`[data-id="${cx}-${cy}"]`);if(!el)return null;const r=el.getBoundingClientRect();return{x:r.left+r.width/2,y:r.top+r.height/2};};
-  const p00=center(x0,y0),p10=center(x1,y0),p01=center(x0,y1),p11=center(x1,y1);if(!p00||!p10||!p01||!p11)return null;
+  const p00=center(x0,y0),p10=center(x1,y0),p01=center(x0,y1),p11=center(x1,y1);
+  if(!p00||!p10||!p01||!p11)return null;
   const tx=gx-x0,ty=gy-y0,top={x:p00.x+(p10.x-p00.x)*tx,y:p00.y+(p10.y-p00.y)*tx},bottom={x:p01.x+(p11.x-p01.x)*tx,y:p01.y+(p11.y-p01.y)*tx},lr=layer.getBoundingClientRect();
   return{x:top.x+(bottom.x-top.x)*ty-lr.left,y:top.y+(bottom.y-top.y)*ty-lr.top};
 }
