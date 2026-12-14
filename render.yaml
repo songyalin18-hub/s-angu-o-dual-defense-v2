@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: sanguo-dual-defense-v2
+    name: s-angu-o-dual-defense-v2
     env: node
     plan: free
     buildCommand: npm install

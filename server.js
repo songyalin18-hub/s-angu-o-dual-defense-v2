@@ -6,16 +6,30 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: '*' } });
 app.use(express.static(__dirname + '/public'));
-app.get('/health', (_req, res) => res.json({ ok: true, game: '赵云与阿斗·双人共守', version: '0.2.0' }));
+app.get('/health', (_req, res) => res.json({ ok: true, game: '赵云与阿斗·双人共守', version: '0.4.0-curved-fx' }));
 
 const COLS = 12, ROWS = 9, MAX_LEVEL = 6;
-// V2：中央公共道路，玩家1负责上侧，玩家2负责下侧；道路全程共享。
-const PATH = Array.from({length:COLS},(_,x)=>({x,y:4}));
+// 中央公共道路：浅 S 形路线，左右行进；双方在道路两侧拥有镜像建造区。
+const PATH = [[0,4],[1,4],[2,3],[3,3],[4,3],[5,4],[6,4],[7,5],[8,5],[9,5],[10,4],[11,4]].map(([x,y])=>({x,y}));
 const PATH_SET = new Set(PATH.map(p => `${p.x},${p.y}`));
-const INITIAL_OPEN = new Set();
-for (const y of [1,2]) for (const x of [2,3,4]) INITIAL_OPEN.add(`${x},${y}`);
-for (const y of [6,7]) for (const x of [7,8,9]) INITIAL_OPEN.add(`${x},${y}`);
-const ownerFor = (x,y) => y<4 ? 0 : y>4 ? 1 : -1;
+// 对角转弯处增加路肩格，视觉上道路连续，且这些格同样不可建造。
+for(let i=1;i<PATH.length;i++){const a=PATH[i-1],b=PATH[i];if(a.y!==b.y)PATH_SET.add(`${b.x},${a.y}`);}
+function ownerFor(x,y){
+  if(PATH_SET.has(`${x},${y}`))return -1;
+  let best=Infinity,side=0;
+  for(let i=1;i<PATH.length;i++){
+    const a=PATH[i-1],b=PATH[i],dx=b.x-a.x,dy=b.y-a.y,len2=dx*dx+dy*dy;
+    const t=Math.max(0,Math.min(1,((x-a.x)*dx+(y-a.y)*dy)/len2));
+    const qx=a.x+t*dx,qy=a.y+t*dy,d2=(x-qx)**2+(y-qy)**2;
+    if(d2<best){best=d2;side=dx*(y-qy)-dy*(x-qx);}
+  }
+  return side<0?0:1;
+}
+// 两位玩家各6格，紧邻怪物出生段，并关于公共道路镜像对称。
+const INITIAL_OPEN = new Set([
+  '0,2','1,2','2,2','0,3','1,3','0,1',
+  '0,6','1,6','2,6','0,5','1,5','0,7'
+]);
 
 const HEROES = [
   ['赵云','突进七探','快速连续攻击同一目标，最后一击造成额外伤害','multi',2.2,1.7,1.05],
@@ -96,8 +110,26 @@ const BASE = {
 };
 const UNIT_GROWTH=[1,1.45,2,2.7,3.5];
 const HERO_GROWTH=[1,1.35,1.75,2.2,2.7,3.3];
-const ENEMY_BASE={轻步兵:[350,5,.65],盾兵:[650,15,.45],骑兵:[550,8,1.05],精锐步兵:[1200,20,.60],精锐骑兵:[1500,15,1.2],重装盾兵:[2000,30,.4],精锐怪:[1200,20,.6],'黄巾军':[1200,20,.6],'猛兽':[1500,15,.7],'分身':[1500,15,.6]};
+// 敌方数值重平衡：保留基础兵/英雄已确认的攻击数值，先降低单怪硬度，再让敌种随波次逐步解锁。
+// 数组依次为 [基础生命, 基础防御, 基础移动速度]。
+const ENEMY_BASE={
+  轻步兵:[240,3,.65], 盾兵:[420,9,.45], 骑兵:[340,6,1.05],
+  精锐步兵:[700,14,.60], 精锐骑兵:[820,11,1.2], 重装盾兵:[1100,18,.4],
+  精锐怪:[620,12,.6], '黄巾军':[260,4,.65], '猛兽':[760,13,.7], '分身':[900,16,.6]
+};
+const ENEMY_HP_SCALE=[1,1.12,1.28,1.48,1.72];
+const ENEMY_DEF_ADD=[0,1,2,3,4];
+const ENEMY_SPEED_SCALE=[1,1.02,1.04,1.06,1.08];
 const WAVE_COUNTS = Array.from({length:20},(_,i)=>Math.min(10+i*5,100));
+// 前期先让玩家熟悉轻步兵，再逐步加入盾兵、骑兵和精锐/重装单位。
+const ENEMY_WEIGHTS_BY_STAGE=[
+  {'轻步兵':100},
+  {'轻步兵':60,'骑兵':25,'盾兵':15},
+  {'轻步兵':40,'骑兵':20,'盾兵':25,'精锐步兵':15},
+  {'轻步兵':25,'骑兵':16,'盾兵':22,'精锐步兵':18,'精锐骑兵':13,'重装盾兵':6},
+  {'轻步兵':20,'骑兵':15,'盾兵':20,'精锐步兵':20,'精锐骑兵':15,'重装盾兵':10},
+  {'轻步兵':15,'骑兵':14,'盾兵':18,'精锐步兵':21,'精锐骑兵':18,'重装盾兵':14}
+];
 const BOSS_XP = {5:150,10:250,15:400,20:600};
 const rooms = new Map();
 const rand = arr => arr[Math.floor(Math.random()*arr.length)];
@@ -155,7 +187,8 @@ function checkHeroMerge(st,owner,row) {
       if(segment.some((c,j)=>j>0&&c.x!==segment[j-1].x+1)) continue;
       const x=segment[0].x,y=row;
       segment.forEach(c=>c.tile=null);
-      const unit={id:'u'+(st.nextUnitId++),owner,kind:'hero',heroId:h.id,name:h.name,skill:h.skill,desc:h.desc,effect:h.effect,level:1,x,y,exp:0,attackAt:0,skillAt:Date.now()+5000,damage:Math.round(18*h.mult),range:h.range,interval:Math.round(h.interval*1000),mult:h.mult};
+      const baseDamage=Math.round(18*h.mult);
+      const unit={id:'u'+(st.nextUnitId++),owner,kind:'hero',heroId:h.id,name:h.name,skill:h.skill,desc:h.desc,effect:h.effect,level:1,x,y,exp:0,attackAt:0,skillAt:Date.now()+5000,damage:baseDamage,skillDamage:Math.round(baseDamage*3),range:h.range,interval:Math.round(h.interval*1000),mult:h.mult};
       cellAt(st,x,y).tile=unit;
       addNoticeByState(st,`${h.name}合成成功！专属技能：${h.skill}`);
       return true;
@@ -166,12 +199,21 @@ function checkHeroMerge(st,owner,row) {
 function addNoticeByState(st,msg){st.notices.unshift({t:Date.now(),msg});st.notices=st.notices.slice(0,30);}
 function xpToNext(level){return [0,100,250,500,900,1500][level]||999999;}
 function giveXp(st,unit,xp){if(!unit||unit.kind!=='hero'||unit.level>=6)return;unit.exp=(unit.exp||0)+xp;while(unit.level<6&&unit.exp>=xpToNext(unit.level)){unit.exp-=xpToNext(unit.level);unit.level++;unit.damage=Math.round(unit.damage*HERO_GROWTH[unit.level-1]/HERO_GROWTH[unit.level-2]);unit.skillDamage=Math.round(unit.skillDamage*HERO_GROWTH[unit.level-1]/HERO_GROWTH[unit.level-2]);addNoticeByState(st,`${unit.name}升至 Lv.${unit.level}！`);} }
+function enemyTier(wave){return wave<=4?0:wave<=8?1:wave<=12?2:wave<=16?3:4;}
+function rollEnemyType(wave){
+  const stage=wave<=2?0:wave<=4?1:wave<=8?2:wave<=12?3:wave<=16?4:5;
+  const weights=ENEMY_WEIGHTS_BY_STAGE[stage];
+  const total=Object.values(weights).reduce((sum,n)=>sum+n,0);
+  let pick=Math.random()*total;
+  for(const [type,weight] of Object.entries(weights)){pick-=weight;if(pick<0)return type;}
+  return '轻步兵';
+}
 function spawnEnemy(st, wave, extra={}) {
-  const type=extra.type||rand(['轻步兵','盾兵','骑兵','精锐步兵','精锐骑兵','重装盾兵']);
+  const type=extra.type||rollEnemyType(wave);
   const [baseHp,baseDef,baseSpeed0]=ENEMY_BASE[type]||ENEMY_BASE['轻步兵'];
-  const tier=wave<=4?0:wave<=8?1:wave<=12?2:wave<=16?3:4;
-  const hpScale=[1,1.3,1.7,2.2,3][tier],defAdd=[0,3,6,10,15][tier],speedScale=[1,1.03,1.06,1.1,1.12][tier];
-  const hp=extra.hp||Math.round(baseHp*hpScale); const defense=(extra.defense??(baseDef+defAdd));
+  const tier=enemyTier(wave);
+  const hpScale=ENEMY_HP_SCALE[tier],defAdd=ENEMY_DEF_ADD[tier],speedScale=ENEMY_SPEED_SCALE[tier];
+  const hp=extra.hp??Math.round(baseHp*hpScale); const defense=(extra.defense??(baseDef+defAdd));
   const baseSpeed=extra.speed||baseSpeed0*speedScale;
   st.enemies.push({id:'e'+(st.nextEnemyId++),name:extra.name||type,type,hp,maxHp:hp,defense,pathPos:0,speed:baseSpeed,baseSpeed,isBoss:false,isSummon:!!extra.isSummon,damageByHero:{},buffs:{},...extra});
 }
@@ -179,8 +221,9 @@ function spawnBoss(st,wave) {
   const pool=BOSS_POOLS[wave]||[];
   let choices=pool.filter(b=>!st.usedBosses.includes(b.name)); if(!choices.length) choices=pool;
   const b={...rand(choices)}; st.usedBosses.push(b.name);
-  const hp=({5:16000,10:34000,15:75000,20:120000}[wave]||16000);
-  const defense=({5:40,10:55,15:100,20:130}[wave]||40);
+  // Boss 的血量与防御按队伍成长逐段提升；避免高防御让低等级单位只造成保底1点伤害。
+  const hp=({5:5200,10:10000,15:19000,20:32000}[wave]||5200);
+  const defense=({5:14,10:19,15:26,20:34}[wave]||14);
   const boss={id:'e'+(st.nextEnemyId++),name:b.name,type:'Boss',hp,maxHp:hp,pathPos:0,speed:.27+wave*.004,baseSpeed:.27+wave*.004,isBoss:true,isSummon:false,defense,skill:b.skill,skillDesc:b.desc,skillEffect:b.effect,skillCooldown:b.cooldown,skillReadyAt:Date.now()+6000,damageByHero:{},buffs:{},revived:false,phase70:false,phase30:false};
   st.enemies.push(boss);st.bossName=b.name;st.bossSkill=b.skill;
   addNoticeByState(st,`第${wave}波Boss「${b.name}」登场：${b.skill}。`);
@@ -195,7 +238,7 @@ function startWave(room) {
   st.wave++;
   st.phase='active';st.enemies=[];st.bossName=null;st.bossSkill=null;
   const count=WAVE_COUNTS[st.wave-1]; st.currentWaveRegular=count;st.regularSpawned=0;st.regularKilled=0;
-  room.spawnQueue=Array.from({length:count},()=>({type:rand(['轻步兵','盾兵','骑兵','精锐步兵','精锐骑兵','重装盾兵'])}));
+  room.spawnQueue=Array.from({length:count},()=>({type:rollEnemyType(st.wave)}));
   room.nextSpawnAt=Date.now()+500;room.bossSpawnAt=[5,10,15,20].includes(st.wave)?Date.now()+2500:0;
   st.bossSpawned=false;st.bossPending=!!room.bossSpawnAt;
   addNotice(room,`第${st.wave}波开始！普通怪 ${count} 只${room.bossSpawnAt?'，Boss即将出现':''}。`);
@@ -206,13 +249,25 @@ function enemyPosition(enemy){
   const i=Math.floor(p),f=p-i,a=PATH[i],b=PATH[Math.min(PATH.length-1,i+1)];
   return {x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f};
 }
+function advanceEnemyPath(enemy,distanceStep){
+  let pos=Math.max(0,Math.min(PATH.length-1,enemy.pathPos||0));
+  let remaining=Math.max(0,distanceStep);
+  while(remaining>1e-8&&pos<PATH.length-1){
+    const i=Math.floor(pos),frac=pos-i,a=PATH[i],b=PATH[Math.min(PATH.length-1,i+1)];
+    const segmentLength=Math.hypot(b.x-a.x,b.y-a.y)||1;
+    const left=(1-frac)*segmentLength;
+    if(remaining>=left-1e-8){pos=i+1;remaining-=left;}
+    else{pos+=remaining/segmentLength;remaining=0;}
+  }
+  enemy.pathPos=Math.min(PATH.length-1,pos);
+}
 function distance(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
 function nearestTarget(st,unit){
   const from={x:unit.x+.5,y:unit.y+.5};
   return st.enemies.filter(e=>e.hp>0 && !(e.buffs?.hiddenUntil>Date.now()) && distance(from,enemyPosition(e))<=unit.range+.55)
     .sort((a,b)=>b.pathPos-a.pathPos)[0]||null;
 }
-function applyDamage(st, enemy, damage, heroUnit=null) {
+function applyDamage(room,st, enemy, damage, heroUnit=null) {
   if(enemy.hp<=0)return;
   let actual=Math.max(1,damage-(enemy.defense||0));
   const now=Date.now();
@@ -223,7 +278,7 @@ function applyDamage(st, enemy, damage, heroUnit=null) {
   enemy.hp-=actual;
   if(heroUnit?.kind==='hero') enemy.damageByHero[heroUnit.id]=(enemy.damageByHero[heroUnit.id]||0)+actual;
   if(enemy.hp<=0){
-    if(enemy.isBoss && enemy.skillEffect==='revive' && !enemy.revived){enemy.revived=true;enemy.hp=Math.round(enemy.maxHp*.3);enemy.buffs.armorUntil=now+1500;addNoticeByState(st,`${enemy.name}发动七擒不屈，重新站起！`);return;}
+    if(enemy.isBoss && enemy.skillEffect==='revive' && !enemy.revived){enemy.revived=true;enemy.hp=Math.round(enemy.maxHp*.3);enemy.buffs.armorUntil=now+1500;addNoticeByState(st,`${enemy.name}发动七擒不屈，重新站起！`);io.to(room.code).emit('bossSkillFx',{bossId:enemy.id,name:enemy.name,skill:'七擒不屈',effect:'revive',point:enemyPathPoint(enemy),at:now});return;}
     enemy.hp=0;
     st.players.forEach(p=>p.gold+=1);
     if(!enemy.isBoss&&!enemy.isSummon) st.regularKilled++;
@@ -233,7 +288,7 @@ function applyDamage(st, enemy, damage, heroUnit=null) {
     else addNoticeByState(st,`${enemy.name}被击败，双方各获得1金币。`);
     // 董卓饮宴：敌人倒下时恢复自身生命
     const dong=st.enemies.find(e=>e.isBoss&&e.skillEffect==='feast'&&e.hp>0);
-    if(dong) dong.hp=Math.min(dong.maxHp,dong.hp+Math.round(dong.maxHp*.035));
+    if(dong){const oldHp=dong.hp;dong.hp=Math.min(dong.maxHp,dong.hp+Math.round(dong.maxHp*.035));if(dong.hp>oldHp)io.to(room.code).emit('bossSkillFx',{bossId:dong.id,name:dong.name,skill:'暴虐饮宴',effect:'feast',point:enemyPathPoint(dong),at:now});}
   }
 }
 function awardBossXp(st,boss,killer){
@@ -255,10 +310,12 @@ function awardBossXp(st,boss,killer){
   }
 }
 function summonAdds(st,boss,count,type='精锐怪',speed=.4){
-  for(let i=0;i<count;i++) spawnEnemy(st,st.wave,{type,name:type==='猛兽'?'猛兽':type,isSummon:true,hp:Math.round((30+st.wave*9)*1.1),speed});
+  const baseHp=(ENEMY_BASE[type]||ENEMY_BASE['精锐怪'])[0];
+  const hpScale=ENEMY_HP_SCALE[enemyTier(st.wave)];
+  for(let i=0;i<count;i++) spawnEnemy(st,st.wave,{type,name:type,isSummon:true,hp:Math.round(baseHp*hpScale*.65),speed});
   addNoticeByState(st,`${boss.name}召唤了${count}只${type}！`);
 }
-function useBossSkill(st,boss,now){
+function useBossSkill(room,st,boss,now){
   const eff=boss.skillEffect;
   if(eff==='haste'){boss.speed=boss.baseSpeed*1.8;boss.buffs.speedUntil=now+3000;}
   else if(eff==='rage'){boss.speed=boss.baseSpeed*1.25;boss.buffs.speedUntil=now+5000;boss.buffs.armorUntil=now+5000;}
@@ -276,7 +333,8 @@ function useBossSkill(st,boss,now){
   else if(eff==='falseEmperor'){boss.buffs.shieldUntil=now+6000;summonAdds(st,boss,2,'精锐怪');}
   else if(eff==='shield'){st.enemies.filter(e=>!e.isBoss&&e.hp>0).slice(0,8).forEach(e=>e.buffs.shieldUntil=now+5000);}
   else if(eff==='cavalry') summonAdds(st,boss,3,'骑兵',.62);
-  else if(eff==='clone'){if(!boss.cloned&&boss.hp<boss.maxHp*.5){boss.cloned=true;for(let i=0;i<2;i++)spawnEnemy(st,st.wave,{type:'分身',name:boss.name+'分身',isSummon:true,hp:Math.round(boss.maxHp*.3),speed:boss.speed});}}
+  else if(eff==='clone'){if(!boss.cloned&&boss.hp<boss.maxHp*.5){boss.cloned=true;for(let i=0;i<2;i++)spawnEnemy(st,st.wave,{type:'分身',name:boss.name+'分身',isSummon:true,hp:Math.round(boss.maxHp*.3),speed:boss.speed});}else{boss.skillReadyAt=now+2000;return;}}
+  else if(eff==='feast'){boss.skillReadyAt=now+60000;return;}
   else if(eff==='suppress'||eff==='debuff'||eff==='finalDebuff'){st.debuffUntil=now+(eff==='finalDebuff'?7000:5000);if(eff==='finalDebuff')summonAdds(st,boss,2,'精锐怪');}
   else if(eff==='vine'){boss.buffs.vineUntil=now+6500;boss.buffs.armorUntil=now+6500;}
   else if(eff==='revive'){boss.buffs.armorUntil=now+3500;summonAdds(st,boss,2,'精锐怪',.42);}
@@ -288,35 +346,53 @@ function useBossSkill(st,boss,now){
   else if(eff==='finalRage'){boss.speed=boss.baseSpeed*1.2;boss.buffs.speedUntil=now+4000;boss.buffs.armorUntil=now+4000;summonAdds(st,boss,3,'骑兵',.6);}
   boss.skillReadyAt=now+(boss.skillCooldown||16000);
   addNoticeByState(st,`Boss「${boss.name}」发动【${boss.skill}】！`);
+  // Boss技能由服务端广播，两个玩家在同一时刻看到相同的施法特效。
+  io.to(room.code).emit('bossSkillFx',{bossId:boss.id,name:boss.name,skill:boss.skill,effect:eff,point:enemyPathPoint(boss),at:now});
 }
-function heroAttack(st,unit,target,now){
+function heroAttack(room,st,unit,target,now){
   const h=HEROES.find(x=>x.id===unit.heroId); if(!h)return;
-  const lvl=unit.level||1, damage=Math.round(unit.damage*HERO_GROWTH[lvl-1]);
-  applyDamage(st,target,damage,unit);
+  const from={x:unit.x,y:unit.y},to=enemyPathPoint(target);
+  // 英雄平A和技能分开发送事件，视觉上不会再与基础兵或技能混成一类。
+  io.to(room.code).emit('heroAttackFx',{heroId:h.id,heroName:h.name,from,to,effect:h.effect,at:now});
+  const damage=Math.round(unit.damage);
+  applyDamage(room,st,target,damage,unit);
   if(now>=(unit.skillAt||0)){
-    const skillDamage=Math.round(unit.skillDamage*HERO_GROWTH[lvl-1]);
+    const skillDamage=Math.round(unit.skillDamage||unit.damage*3);
+    const fxTargets=[to];
     if(['aoe','cleave','spin','meteor','ultimate','burn','spread','chain','charge','line'].includes(h.effect)){
-      const center=enemyPosition(target);
-      const radius=h.effect==='ultimate'?2.4:1.4;
-      st.enemies.filter(e=>e.id!==target.id&&e.hp>0&&distance(center,enemyPosition(e))<=radius).slice(0,5).forEach(e=>applyDamage(st,e,skillDamage*.55,unit));
+      const center=enemyPosition(target),radius=h.effect==='ultimate'?2.4:1.4;
+      const nearby=st.enemies.filter(e=>e.id!==target.id&&e.hp>0&&distance(center,enemyPosition(e))<=radius).slice(0,5);
+      nearby.forEach(e=>{applyDamage(room,st,e,skillDamage*.55,unit);fxTargets.push(enemyPathPoint(e));});
     }
     if(['double','multi','flurry'].includes(h.effect)){
-      const second=st.enemies.filter(e=>e.id!==target.id&&e.hp>0).sort((a,b)=>b.pathPos-a.pathPos)[0];if(second)applyDamage(st,second,skillDamage*.65,unit);
+      const second=st.enemies.filter(e=>e.id!==target.id&&e.hp>0).sort((a,b)=>b.pathPos-a.pathPos)[0];
+      if(second){applyDamage(room,st,second,skillDamage*.65,unit);fxTargets.push(enemyPathPoint(second));}
     }
     if(['slow','charm','weaken','stun'].includes(h.effect)){target.speed=target.baseSpeed*.72;target.buffs.speedUntil=now+2500;}
-    if(h.effect==='snipe'||h.effect==='execute'||h.effect==='smash'||h.effect==='counter')applyDamage(st,target,skillDamage*(h.effect==='counter'?1.5:1),unit);
-    if(h.effect==='rapid') {applyDamage(st,target,skillDamage*.45,unit);applyDamage(st,target,skillDamage*.45,unit);}
-    if(h.effect==='bossAura'&&target.isBoss)applyDamage(st,target,skillDamage*.75,unit);
+    if(h.effect==='snipe'||h.effect==='execute'||h.effect==='smash'||h.effect==='counter')applyDamage(room,st,target,skillDamage*(h.effect==='counter'?1.5:1),unit);
+    if(h.effect==='rapid') {applyDamage(room,st,target,skillDamage*.45,unit);applyDamage(room,st,target,skillDamage*.45,unit);}
+    if(h.effect==='bossAura'&&target.isBoss)applyDamage(room,st,target,skillDamage*.75,unit);
     if(h.effect==='pierce'||h.effect==='mark')target.buffs.armorUntil=0;
     if(h.effect==='burn')target.buffs.burnUntil=now+3000;
     if(['command','aura','inspire','rangeAura','bossAura','wisdom'].includes(h.effect)){
       const allies=st.cells.map(c=>c.tile).filter(t=>t&&t.id!==unit.id&&distance({x:unit.x,y:unit.y},{x:t.x,y:t.y})<=3.5);
-      allies.forEach(a=>{a.buffs=a.buffs||{};a.buffs.boostUntil=now+5000;a.buffs.attackBoost=1.25;a.buffs.speedBoost=1.25;});
+      allies.forEach(a=>{a.buffs=a.buffs||{};a.buffs.boostUntil=now+5000;a.buffs.attackBoost=1.25;a.buffs.speedBoost=1.25;fxTargets.push({x:a.x,y:a.y});});
     }
+    io.to(room.code).emit('heroSkillFx',{heroId:h.id,heroName:h.name,skill:h.skill,effect:h.effect,from,to,targets:fxTargets,at:now});
     unit.skillAt=now+(h.effect==='ultimate'?9000:7000);
   }
   const speedFactor=unit.buffs?.boostUntil>now?(unit.buffs.speedBoost||1.25):1;unit.attackAt=now+Math.max(450,unit.interval/speedFactor*(st.debuffUntil>now?1.35:1));
 }
+function enemyPathPoint(enemy){
+  const pos=Math.max(0,Math.min(PATH.length-1,enemy.pathPos||0));
+  const i=Math.floor(pos),f=pos-i,a=PATH[i],b=PATH[Math.min(PATH.length-1,i+1)];
+  return {x:a.x+(b.x-a.x)*f,y:a.y+(b.y-a.y)*f};
+}
+function emitUnitAttackFx(room,unit,target){
+  // Sent by the authoritative server so both players see the same attack at the same time.
+  io.to(room.code).emit('attackFx',{kind:'unit',unitId:unit.id,owner:unit.owner,style:unit.style,from:{x:unit.x,y:unit.y},to:enemyPathPoint(target),at:Date.now()});
+}
+
 function tickRoom(room, now){
   const st=room.state;if(st.phase!=='active'||st.status!=='playing')return;
   let changed=false;
@@ -329,20 +405,20 @@ function tickRoom(room, now){
     if(e.hp<=0)continue;
     if(e.buffs?.speedUntil&&now>=e.buffs.speedUntil){e.speed=e.baseSpeed;delete e.buffs.speedUntil;}
     if(e.isBoss){
-      if(st.wave===20&&!e.phase70&&e.hp<=e.maxHp*.7){e.phase70=true;useBossSkill(st,e,now);}
+      if(st.wave===20&&!e.phase70&&e.hp<=e.maxHp*.7){e.phase70=true;useBossSkill(room,st,e,now);}
       if(st.wave===20&&!e.phase30&&e.hp<=e.maxHp*.3){e.phase30=true;e.speed=e.baseSpeed*1.25;e.buffs.speedUntil=now+12000;summonAdds(st,e,3,'精锐怪',.55);addNoticeByState(st,`${e.name}进入最终狂暴阶段！`);}
-      if(now>=(e.skillReadyAt||Infinity))useBossSkill(st,e,now);
+      if(now>=(e.skillReadyAt||Infinity))useBossSkill(room,st,e,now);
     }
     if(e.buffs?.burnUntil>now){e.hp-=Math.max(1,Math.round(e.maxHp*.008));if(e.hp<=0){e.hp=0;st.players.forEach(p=>p.gold+=1);addNoticeByState(st,`${e.name}被灼烧击败，双方各获得1金币。`);}}
-    e.pathPos+=e.speed*.2;
+    advanceEnemyPath(e,e.speed*.2);
     if(e.pathPos>=PATH.length-1){e.hp=0;st.gateHp=Math.max(0,st.gateHp-1);addNoticeByState(st,`${e.name}抵达城门！城门耐久 -1。`);if(st.gateHp<=0){st.status='defeat';st.phase='ended';st.gameOverReason='城门耐久归零';addNoticeByState(st,'城门失守！本局失败。');break;}}
     changed=true;
   }
   if(st.status==='playing') for(const c of st.cells){const u=c.tile;if(!u||u.kind==='letter')continue;if(u.attackAt>now)continue;
     if(st.debuffUntil>now && Math.random()<.3)continue;
     const target=nearestTarget(st,u);if(!target)continue;
-    if(u.kind==='hero') heroAttack(st,u,target,now);
-    else {let dmg=u.damage*UNIT_GROWTH[(u.level||1)-1];let interval=u.interval;if(u.buffs?.boostUntil>now){dmg*=u.buffs.attackBoost||1.25;interval/=(u.buffs.speedBoost||1.25);}applyDamage(st,target,dmg,u);u.attackAt=now+interval*(st.debuffUntil>now?1.35:1);}
+    if(u.kind==='hero') heroAttack(room,st,u,target,now);
+    else {let dmg=u.damage;let interval=u.interval;if(u.buffs?.boostUntil>now){dmg*=u.buffs.attackBoost||1.25;interval/=(u.buffs.speedBoost||1.25);}emitUnitAttackFx(room,u,target);applyDamage(room,st,target,dmg,u);u.attackAt=now+interval*(st.debuffUntil>now?1.35:1);}
     changed=true;
   }
   st.enemies=st.enemies.filter(e=>e.hp>0);
@@ -355,7 +431,7 @@ function tickRoom(room, now){
 }
 
 function validRoomAction(socket, code){const r=rooms.get(String(code||'').toUpperCase());if(!r||socket.data.room!==r.code||socket.data.player==null)return null;return r;}
-function join(socket,code,room){const slot=room.sockets.findIndex(s=>!s);if(slot<0)return socket.emit('errorMsg','房间已满。');room.sockets[slot]=socket.id;socket.join(code);socket.data.room=code;socket.data.player=slot;socket.emit('roomJoined',{room:code,player:slot});emitRoom(room);if(room.sockets.filter(Boolean).length===2)addNotice(room,'两名玩家已加入！共用同一张地图，分别负责上下区域。');}
+function join(socket,code,room){const slot=room.sockets.findIndex(s=>!s);if(slot<0)return socket.emit('errorMsg','房间已满。');room.sockets[slot]=socket.id;socket.join(code);socket.data.room=code;socket.data.player=slot;socket.emit('roomJoined',{room:code,player:slot});emitRoom(room);if(room.sockets.filter(Boolean).length===2)addNotice(room,'两名玩家已加入！共用S形公共道路，分别负责道路两侧的镜像建造区。');}
 
 io.on('connection',socket=>{
   socket.on('createRoom',()=>{let code;do{code=roomCode();}while(rooms.has(code));const room={code,state:newRoomState(),sockets:[null,null],spawnQueue:[],nextSpawnAt:0,bossSpawnAt:0};rooms.set(code,room);join(socket,code,room);});
