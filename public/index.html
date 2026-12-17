@@ -118,7 +118,9 @@ const recycleBin=$('recycleBin');
 recycleBin.addEventListener('dragover',e=>{e.preventDefault();recycleBin.classList.add('dragover');});
 recycleBin.addEventListener('dragleave',()=>recycleBin.classList.remove('dragover'));
 recycleBin.addEventListener('drop',e=>{e.preventDefault();recycleBin.classList.remove('dragover');const offerId=e.dataTransfer.getData('text/offer');if(offerId)socket.emit('discardOffer',{room,offerId});});
-$('recycleSelectedBtn').addEventListener('click',()=>{const o=(state?.players?.[player]?.shop||[]).find(x=>x.id===selectedOffer);if(o?.kind==='letter'){socket.emit('discardOffer',{room,offerId:o.id});selectedOffer=null;renderShop();renderSelection();}});
+function recycleSelectedOffer(){const o=(state?.players?.[player]?.shop||[]).find(x=>x.id===selectedOffer);if(!room||!socket.connected){alert('尚未连接到游戏服务器，请稍后再试。');return;}if(o?.kind!=='letter'){alert('请先点击选中一张英雄文字卡，再回收。');return;}socket.emit('discardOffer',{room,offerId:o.id});selectedOffer=null;renderShop();renderSelection();}
+$('recycleSelectedBtn').addEventListener('click',e=>{e.preventDefault();e.stopPropagation();recycleSelectedOffer();});
+recycleBin.addEventListener('click',e=>{if(e.target.id!=='recycleSelectedBtn')recycleSelectedOffer();});
 
 $('refreshBtn').onclick=()=>{if(!room)return;clearSelection();socket.emit('refreshShop',{room});};
 $('waveBtn').onclick=()=>socket.emit('startWave',{room});
