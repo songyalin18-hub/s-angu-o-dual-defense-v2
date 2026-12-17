@@ -70,7 +70,7 @@
   <div class="section">
     <div class="sectionHead"><b>我的商店</b><span class="muted" id="goldLabel">金币 5</span></div>
     <div class="shop" id="shop"></div>
-    <div id="recycleBin" class="recycleBin" role="button" tabindex="0" aria-label="回收英雄文字卡">🗑️ 回收桶 · 拖入英雄字卡删除（不返金币）<button type="button" id="recycleSelectedBtn" class="btn" disabled>回收已选字卡</button></div>
+    <div id="recycleBin" class="recycleBin" role="button" tabindex="0" aria-label="回收英雄文字卡">🗑️ 回收桶 · 商店或棋盘上的未合成英雄字卡（不返金币）<button type="button" id="recycleSelectedBtn" class="btn" disabled>回收已选字卡</button></div>
     <div class="shopActions"><span class="muted">商品免费领取 · 刷新会替换全部5格</span><button class="btn" id="refreshBtn">刷新 · 5金币</button></div>
     <div class="info">抽取概率：基础兵 50% · 铲子 25% · 英雄字卡 25%。每个商品位独立抽取。</div>
   </div>
@@ -117,8 +117,8 @@ socket.on('gameState',s=>{state=s;render();});
 const recycleBin=$('recycleBin');
 recycleBin.addEventListener('dragover',e=>{e.preventDefault();recycleBin.classList.add('dragover');});
 recycleBin.addEventListener('dragleave',()=>recycleBin.classList.remove('dragover'));
-recycleBin.addEventListener('drop',e=>{e.preventDefault();recycleBin.classList.remove('dragover');const offerId=e.dataTransfer.getData('text/offer');if(offerId)socket.emit('discardOffer',{room,offerId});});
-function recycleSelectedOffer(){const o=(state?.players?.[player]?.shop||[]).find(x=>x.id===selectedOffer);if(!room||!socket.connected){alert('尚未连接到游戏服务器，请稍后再试。');return;}if(o?.kind!=='letter'){alert('请先点击选中一张英雄文字卡，再回收。');return;}socket.emit('discardOffer',{room,offerId:o.id});selectedOffer=null;renderShop();renderSelection();}
+recycleBin.addEventListener('drop',e=>{e.preventDefault();recycleBin.classList.remove('dragover');const offerId=e.dataTransfer.getData('text/offer');const cellId=e.dataTransfer.getData('text/cell');if(offerId)socket.emit('discardOffer',{room,offerId});else if(cellId)socket.emit('discardOffer',{room,cellId});});
+function recycleSelectedOffer(){if(!room||!socket.connected){alert('尚未连接到游戏服务器，请稍后再试。');return;}const o=(state?.players?.[player]?.shop||[]).find(x=>x.id===selectedOffer);if(o?.kind==='letter'){socket.emit('discardOffer',{room,offerId:o.id});selectedOffer=null;renderShop();renderSelection();return;}const c=cellById(selectedCell);if(c?.tile?.kind==='letter'&&c.tile.owner===player){socket.emit('discardOffer',{room,cellId:c.id});selectedCell=null;renderBoard();renderShop();renderSelection();return;}alert('请先选中商店或棋盘上的一张未合成英雄文字卡。');}
 $('recycleSelectedBtn').addEventListener('click',e=>{e.preventDefault();e.stopPropagation();recycleSelectedOffer();});
 recycleBin.addEventListener('click',e=>{if(e.target.id!=='recycleSelectedBtn')recycleSelectedOffer();});
 
@@ -172,8 +172,8 @@ function renderShop(){const box=$('shop');box.innerHTML='';const offers=state.pl
     if(o.kind==='letter'){b.draggable=true;b.addEventListener('dragstart',e=>{e.dataTransfer.setData('text/offer',o.id);e.dataTransfer.effectAllowed='move';});}
     b.onclick=()=>{selectedOffer=selectedOffer===o.id?null:o.id;selectedCell=null;renderShop();renderBoard();renderSelection();};box.append(b);
   }
-  const selected=offers.find(o=>o.id===selectedOffer);
-  $('recycleSelectedBtn').disabled=!(selected&&selected.kind==='letter');
+  const selected=offers.find(o=>o.id===selectedOffer);const boardCell=cellById(selectedCell);
+  $('recycleSelectedBtn').disabled=!(selected?.kind==='letter'||(boardCell?.tile?.kind==='letter'&&boardCell.tile.owner===player));
 }
 
 function renderBoss(){const b=$('bossBanner');const boss=state.enemies.find(e=>e.isBoss);if(!boss){b.classList.add('hidden');return;}const cd=Math.max(0,((boss.skillReadyAt||0)-Date.now())/1000);const cdText=boss.skillEffect==='feast'?'被击杀敌军时恢复生命':cd>0?'技能冷却 '+cd.toFixed(1)+'秒':'技能即将发动';b.classList.remove('hidden');b.textContent=`Boss：${boss.name} · ${boss.skill} · ${boss.skillDesc} · 生命 ${Math.max(0,Math.ceil(boss.hp))}/${boss.maxHp} · ${cdText}`;}
@@ -288,8 +288,8 @@ function renderSelection(){const o=(state.players[player].shop||[]).find(x=>x.id
 function onCell(c){if(!state||c.owner!==player)return;
   const offer=(state.players[player].shop||[]).find(o=>o.id===selectedOffer);
   if(offer){socket.emit('claimOffer',{room,offerId:offer.id,cellId:c.id});selectedOffer=null;renderShop();renderSelection();return;}
-  if(selectedCell){if(selectedCell===c.id){selectedCell=null;renderBoard();renderSelection();return;}socket.emit('moveUnit',{room,from:selectedCell,to:c.id});selectedCell=null;renderBoard();renderSelection();return;}
-  if(c.tile&&c.tile.owner===player){selectedCell=c.id;renderBoard();renderSelection();}
+  if(selectedCell){if(selectedCell===c.id){selectedCell=null;renderBoard();renderShop();renderSelection();return;}socket.emit('moveUnit',{room,from:selectedCell,to:c.id});selectedCell=null;renderBoard();renderSelection();return;}
+  if(c.tile&&c.tile.owner===player){selectedCell=c.id;renderBoard();renderShop();renderSelection();}
 }
 })();
 </script>
