@@ -129,12 +129,12 @@ const BASE = {
   '骑': {damage:45,range:2,interval:1400,style:'cavalry'}
 };
 const UNIT_GROWTH=[1,1.45,2,2.7,3.5];
-const HERO_GROWTH=[1,1.35,1.75,2.2,2.7,3.3];
+const HERO_GROWTH=[1,1.45,2.05,2.75,3.6,4.6]; // 提高全体英雄Lv2-Lv6成长倍率
 // 敌方数值重平衡：保留基础兵/英雄已确认的攻击数值，先降低单怪硬度，再让敌种随波次逐步解锁。
 // 数组依次为 [基础生命, 基础防御, 基础移动速度]。
 const ENEMY_BASE={
-  轻步兵:[240,3,.65], 盾兵:[420,9,.45], 骑兵:[340,6,1.05],
-  精锐步兵:[700,14,.60], 精锐骑兵:[820,11,1.2], 重装盾兵:[1100,18,.4],
+  轻步兵:[240,3,.65], 盾兵:[420,9,.45], 骑兵:[280,6,.90],
+  精锐步兵:[700,14,.60], 精锐骑兵:[680,11,1.0], 重装盾兵:[1100,18,.4],
   精锐怪:[620,12,.6], '黄巾军':[260,4,.65], '猛兽':[760,13,.7], '分身':[900,16,.6]
 };
 const ENEMY_HP_SCALE=[1,1.12,1.28,1.48,1.72];
@@ -256,9 +256,9 @@ function spawnBoss(st,wave) {
   let choices=pool.filter(b=>!st.usedBosses.includes(b.name)); if(!choices.length) choices=pool;
   const b={...rand(choices)}; st.usedBosses.push(b.name);
   // Boss 的血量与防御按队伍成长逐段提升；避免高防御让低等级单位只造成保底1点伤害。
-  const hp=({5:5200,10:10000,15:19000,20:32000}[wave]||5200);
+  const hp=({5:4160,10:8000,15:15200,20:25600}[wave]||4160); // Boss血量降低20%
   const defense=({5:14,10:19,15:26,20:34}[wave]||14);
-  const bossSpeedFactor=({5:0.90,10:0.82,15:0.74,20:0.66}[wave]||0.66);
+  const bossSpeedFactor=({5:0.78,10:0.68,15:0.58,20:0.48}[wave]||0.48); // 后期Boss进一步减速
   const bossBaseSpeed=(.27+wave*.004)*bossSpeedFactor;
   const boss={id:'e'+(st.nextEnemyId++),name:b.name,type:'Boss',hp,maxHp:hp,pathPos:0,speed:bossBaseSpeed,baseSpeed:bossBaseSpeed,isBoss:true,isSummon:false,defense,skill:b.skill,skillDesc:b.desc,skillEffect:b.effect,skillCooldown:b.cooldown,skillReadyAt:Date.now()+6000,damageByHero:{},buffs:{},revived:false,phase70:false,phase30:false};
   st.enemies.push(boss);st.bossName=b.name;st.bossSkill=b.skill;
@@ -347,8 +347,8 @@ function summonAdds(st,boss,count,type='精锐怪',speed=.4){
 }
 function useBossSkill(room,st,boss,now){
   const eff=boss.skillEffect;
-  if(eff==='haste'){boss.speed=boss.baseSpeed*1.8;boss.buffs.speedUntil=now+3000;}
-  else if(eff==='rage'){boss.speed=boss.baseSpeed*1.25;boss.buffs.speedUntil=now+5000;boss.buffs.armorUntil=now+5000;}
+  if(eff==='haste'){boss.speed=boss.baseSpeed*1.5;boss.buffs.speedUntil=now+3000;}
+  else if(eff==='rage'){boss.speed=boss.baseSpeed*1.15;boss.buffs.speedUntil=now+5000;boss.buffs.armorUntil=now+5000;}
   else if(eff==='armor'){boss.buffs.armorUntil=now+5000;}
   else if(eff==='summon3') summonAdds(st,boss,3,'精锐怪');
   else if(eff==='yellowArmy'){summonAdds(st,boss,5,'黄巾军',.42);}
@@ -373,7 +373,7 @@ function useBossSkill(room,st,boss,now){
   else if(eff==='steppeRide')summonAdds(st,boss,5,'骑兵',.68);
   else if(eff==='ironCavalry'){boss.buffs.armorUntil=now+6500;summonAdds(st,boss,2,'骑兵',.5);}
   else if(eff==='firestorm'){st.debuffUntil=now+8000;st.enemies.filter(e=>e.id!==boss.id&&e.hp>0).slice(0,10).forEach(e=>e.buffs.burnUntil=now+4000);}
-  else if(eff==='finalRage'){boss.speed=boss.baseSpeed*1.2;boss.buffs.speedUntil=now+4000;boss.buffs.armorUntil=now+4000;summonAdds(st,boss,3,'骑兵',.6);}
+  else if(eff==='finalRage'){boss.speed=boss.baseSpeed*1.1;boss.buffs.speedUntil=now+4000;boss.buffs.armorUntil=now+4000;summonAdds(st,boss,3,'骑兵',.6);}
   boss.skillReadyAt=now+(boss.skillCooldown||16000);
   addNoticeByState(st,`Boss「${boss.name}」发动【${boss.skill}】！`);
   // Boss技能由服务端广播，两个玩家在同一时刻看到相同的施法特效。
@@ -436,7 +436,7 @@ function tickRoom(room, now){
     if(e.buffs?.speedUntil&&now>=e.buffs.speedUntil){e.speed=e.baseSpeed;delete e.buffs.speedUntil;}
     if(e.isBoss){
       if(st.wave===20&&!e.phase70&&e.hp<=e.maxHp*.7){e.phase70=true;useBossSkill(room,st,e,now);}
-      if(st.wave===20&&!e.phase30&&e.hp<=e.maxHp*.3){e.phase30=true;e.speed=e.baseSpeed*1.25;e.buffs.speedUntil=now+12000;summonAdds(st,e,3,'精锐怪',.55);addNoticeByState(st,`${e.name}进入最终狂暴阶段！`);}
+      if(st.wave===20&&!e.phase30&&e.hp<=e.maxHp*.3){e.phase30=true;e.speed=e.baseSpeed*1.1;e.buffs.speedUntil=now+12000;summonAdds(st,e,3,'精锐怪',.55);addNoticeByState(st,`${e.name}进入最终狂暴阶段！`);}
       if(now>=(e.skillReadyAt||Infinity))useBossSkill(room,st,e,now);
     }
     if(e.buffs?.burnUntil>now){e.hp-=Math.max(1,Math.round(e.maxHp*.008));if(e.hp<=0){e.hp=0;st.players.forEach(p=>p.gold+=1);addNoticeByState(st,`${e.name}被灼烧击败，双方各获得1金币。`);}}
