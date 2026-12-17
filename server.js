@@ -219,7 +219,7 @@ function checkHeroMerge(st,owner,row) {
       if(segment.some((c,j)=>j>0&&c.x!==segment[j-1].x+1)) continue;
       const x=segment[0].x,y=row;
       segment.forEach(c=>c.tile=null);
-      const baseDamage=Math.round(18*h.mult);
+      const baseDamage=Math.round(18*h.mult*1.10); // 全体英雄基础攻击提升10%
       const unit={id:'u'+(st.nextUnitId++),owner,kind:'hero',heroId:h.id,name:h.name,skill:h.skill,desc:h.desc,effect:h.effect,level:1,x,y,exp:0,attackAt:0,skillAt:Date.now()+5000,damage:baseDamage,skillDamage:Math.round(baseDamage*3),range:h.range,interval:Math.round(h.interval*1000),mult:h.mult};
       cellAt(st,x,y).tile=unit;
       addNoticeByState(st,`${h.name}合成成功！专属技能：${h.skill}`);
@@ -246,7 +246,9 @@ function spawnEnemy(st, wave, extra={}) {
   const tier=enemyTier(wave);
   const hpScale=ENEMY_HP_SCALE[tier],defAdd=ENEMY_DEF_ADD[tier],speedScale=ENEMY_SPEED_SCALE[tier];
   const hp=extra.hp??Math.round(baseHp*hpScale); const defense=(extra.defense??(baseDef+defAdd));
-  const baseSpeed=extra.speed||baseSpeed0*speedScale;
+  const eliteTypes=new Set(['精锐怪','精锐步兵','精锐骑兵','重装盾兵']);
+  const eliteSpeedFactor=eliteTypes.has(type)?0.85:1;
+  const baseSpeed=(extra.speed||baseSpeed0*speedScale)*eliteSpeedFactor;
   st.enemies.push({id:'e'+(st.nextEnemyId++),name:extra.name||type,type,hp,maxHp:hp,defense,pathPos:0,speed:baseSpeed,baseSpeed,isBoss:false,isSummon:!!extra.isSummon,damageByHero:{},buffs:{},...extra});
 }
 function spawnBoss(st,wave) {
@@ -256,7 +258,9 @@ function spawnBoss(st,wave) {
   // Boss 的血量与防御按队伍成长逐段提升；避免高防御让低等级单位只造成保底1点伤害。
   const hp=({5:5200,10:10000,15:19000,20:32000}[wave]||5200);
   const defense=({5:14,10:19,15:26,20:34}[wave]||14);
-  const boss={id:'e'+(st.nextEnemyId++),name:b.name,type:'Boss',hp,maxHp:hp,pathPos:0,speed:.27+wave*.004,baseSpeed:.27+wave*.004,isBoss:true,isSummon:false,defense,skill:b.skill,skillDesc:b.desc,skillEffect:b.effect,skillCooldown:b.cooldown,skillReadyAt:Date.now()+6000,damageByHero:{},buffs:{},revived:false,phase70:false,phase30:false};
+  const bossSpeedFactor=({5:0.90,10:0.82,15:0.74,20:0.66}[wave]||0.66);
+  const bossBaseSpeed=(.27+wave*.004)*bossSpeedFactor;
+  const boss={id:'e'+(st.nextEnemyId++),name:b.name,type:'Boss',hp,maxHp:hp,pathPos:0,speed:bossBaseSpeed,baseSpeed:bossBaseSpeed,isBoss:true,isSummon:false,defense,skill:b.skill,skillDesc:b.desc,skillEffect:b.effect,skillCooldown:b.cooldown,skillReadyAt:Date.now()+6000,damageByHero:{},buffs:{},revived:false,phase70:false,phase30:false};
   st.enemies.push(boss);st.bossName=b.name;st.bossSkill=b.skill;
   addNoticeByState(st,`第${wave}波Boss「${b.name}」登场：${b.skill}。`);
 }
@@ -481,6 +485,17 @@ io.on('connection',socket=>{
     const tile=makeUnit(st,p,offer.kind,offer.value,c.x,c.y);if(!tile)return; c.tile=tile;pl.shop=pl.shop.filter(o=>o.id!==offer.id);
     if(tile.kind==='letter')checkHeroMerge(st,p,c.y);
     addNotice(r,offer.kind==='unit'?`玩家${p+1}放置了${offer.value}。`:`玩家${p+1}放置了字卡「${offer.value}」。`);emitRoom(r);
+  });
+  socket.on('discardOffer',d=>{
+    const r=validRoomAction(socket,d?.room);if(!r)return;
+    const st=r.state,p=socket.data.player,pl=st.players[p];
+    if(st.status!=='playing')return socket.emit('notice','本局已经结束，不能回收商品。');
+    const offer=pl.shop.find(o=>o.id===d.offerId);
+    if(!offer)return socket.emit('notice','这张商品卡已经不在商店里了。');
+    if(offer.kind!=='letter')return socket.emit('notice','回收桶只能回收英雄文字卡，不能回收基础兵或铲子。');
+    pl.shop=pl.shop.filter(o=>o.id!==offer.id);
+    addNotice(r,`玩家${p+1}回收了英雄字卡「${offer.value}」，不返还金币。`);
+    emitRoom(r);
   });
   socket.on('moveUnit',d=>{const r=validRoomAction(socket,d?.room);if(!r)return;const st=r.state,p=socket.data.player;if(st.status!=='playing')return;const from=st.cells.find(c=>c.id===d.from),to=st.cells.find(c=>c.id===d.to);if(!from||!to||from.owner!==p||to.owner!==p||!from.tile||!to.open||PATH_SET.has(cellKey(to.x,to.y)))return socket.emit('notice','只能移动自己区域内的单位到空的已开荒格子。');
     if(!to.tile){to.tile=from.tile;from.tile=null;to.tile.x=to.x;to.tile.y=to.y;if(to.tile.kind==='letter')checkHeroMerge(st,p,to.y);emitRoom(r);return;}
