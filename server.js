@@ -4,9 +4,9 @@ const http = require('http');
 const { Server } = require('socket.io');
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { cors: { origin: '*' }, pingInterval: 20000, pingTimeout: 45000, connectTimeout: 20000, maxHttpBufferSize: 1e6, perMessageDeflate: false });
+const io = new Server(server, { cors: { origin: '*' } });
 app.use(express.static(__dirname + '/public'));
-app.get('/health', (_req, res) => res.json({ ok: true, game: '赵云与阿斗·双人共守', version: '0.6.0-vertical-stability' }));
+app.get('/health', (_req, res) => res.json({ ok: true, game: '赵云与阿斗·双人共守', version: '2.1.1-hero-expansion' }));
 
 const COLS = 12, ROWS = 9, MAX_LEVEL = 6;
 // 中央公共道路：浅 S 形路线，左右行进；双方在道路两侧拥有镜像建造区。
@@ -27,8 +27,8 @@ function ownerFor(x,y){
 }
 // 两位玩家各6格，紧邻怪物出生段，并关于公共道路镜像对称。
 const INITIAL_OPEN = new Set([
-  '0,2','1,2','2,2','0,3','1,3','2,3',
-  '0,6','1,6','2,6','0,5','1,5','2,5'
+  '0,2','1,2','2,2','0,3','1,3','0,1',
+  '0,6','1,6','2,6','0,5','1,5','0,7'
 ]);
 
 const HEROES = [
@@ -61,7 +61,27 @@ const HEROES = [
   ['庞统','凤雏连环','连接多个敌人并传递部分伤害','chain',3.5,1.8,1.35],
   ['法正','奇谋妙算','周期性标记高进度敌人使其易伤','mark',3.0,1.55,1.45],
   ['徐庶','剑影破阵','对直线方向敌人造成穿透伤害','line',3.5,1.55,1.3],
-  ['鲁肃','榻上筹策','提升友军对Boss造成的伤害','bossAura',3.0,1.8,1.0]
+  ['鲁肃','榻上筹策','提升友军对Boss造成的伤害','bossAura',3.0,1.8,1.0],
+  ['姜维','麒麟九伐','连续突击前方敌人，第二段攻击造成额外伤害','flurry',2.8,1.65,1.18],
+  ['黄月英','机巧连弩','自动鼓舞附近己方单位，提高攻击速度与攻击力','aura',3.2,1.8,0.95],
+  ['关平','青龙继志','挥刀重击目标，并波及邻近敌人','cleave',2.0,1.9,1.38],
+  ['廖化','老将先登','对单体敌人发动蓄力反击','counter',1.8,1.7,1.5],
+  ['张郃','巧变破阵','快速攻击两个不同目标','double',3.2,1.6,1.12],
+  ['徐晃','长驱直入','蓄力重斧造成高额单体伤害','smash',2.0,2.0,1.85],
+  ['于禁','军令如山','周期性提升附近己方单位的攻击力与攻速','command',3.0,1.8,0.9],
+  ['乐进','先登夺旗','连续快速打击同一目标','rapid',2.0,1.45,0.82],
+  ['曹仁','坚壁据守','周期性为附近己方单位提供战斗增益','aura',2.8,1.9,0.92],
+  ['曹丕','典论威压','削弱目标移动速度，使其更容易被集火','weaken',3.5,1.75,1.15],
+  ['甄姬','洛水惊鸿','使目标短暂迟滞，并对其造成法术伤害','charm',3.8,1.8,1.22],
+  ['孙尚香','枭姬连射','远距离精准射击，技能造成高额单体伤害','snipe',5.0,1.6,1.82],
+  ['黄盖','苦肉烈焰','点燃目标，使其持续受到灼烧伤害','burn',3.0,1.9,1.42],
+  ['吕蒙','白衣渡江','破除目标防护并施加易伤标记','mark',3.5,1.7,1.35],
+  ['袁绍','河北号令','提升附近己方单位的攻击力与攻击速度','command',3.2,1.9,1.0],
+  ['公孙瓒','白马突骑','发动冲锋，对目标及周围敌人造成伤害','charge',3.0,1.8,1.48],
+  ['华雄','汜水斩将','对单个目标发动强力处决攻击','execute',2.2,1.85,1.72],
+  ['张角','太平天雷','召唤天雷打击目标周围的敌群','meteor',4.2,2.35,1.9],
+  ['颜良','河北猛斩','重击目标并破除其防护','pierce',2.4,1.85,1.55],
+  ['文丑','冲阵裂军','连续突击并对目标造成额外伤害','flurry',2.4,1.75,1.3]
 ].map(([name,skill,desc,effect,range,interval,mult], i) => ({ id:'hero'+i, name, skill, desc, effect, range, interval, mult }));
 
 const BOSS_POOLS = {
@@ -134,6 +154,18 @@ const BOSS_XP = {5:150,10:250,15:400,20:600};
 const rooms = new Map();
 const rand = arr => arr[Math.floor(Math.random()*arr.length)];
 const pickN = (arr,n) => [...arr].sort(()=>Math.random()-.5).slice(0,n);
+function pickHeroPool(){
+  const shuffled=[...HEROES];
+  for(let i=shuffled.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[shuffled[i],shuffled[j]]=[shuffled[j],shuffled[i]];}
+  const chosen=[];let longNames=0;
+  for(const hero of shuffled){
+    const long=[...hero.name].length>=3;
+    if(long&&longNames>=2)continue;
+    chosen.push(hero);if(long)longNames++;
+    if(chosen.length===10)break;
+  }
+  return chosen;
+}
 const roomCode = () => Math.random().toString(36).slice(2,8).toUpperCase();
 const cellKey = (x,y) => `${x},${y}`;
 
@@ -150,7 +182,7 @@ function rollOffer(heroPool, st=null) {
   return {id:Math.random().toString(36).slice(2),kind:'letter',value:rand([...h.name])};
 }
 function newRoomState() {
-  const heroPool=pickN(HEROES,10);
+  const heroPool=pickHeroPool();
   const players=[0,1].map(i=>({name:`玩家${i+1}`,gold:5,refreshCost:5,refreshes:0,shop:makeShop(heroPool)}));
   const cells=[];
   for(let y=0;y<ROWS;y++) for(let x=0;x<COLS;x++) cells.push({id:`${x}-${y}`,x,y,owner:ownerFor(x,y),open:INITIAL_OPEN.has(cellKey(x,y)),tile:null});
@@ -166,7 +198,6 @@ function newRoomState() {
 function cellAt(st,x,y){return st.cells[y*COLS+x];}
 function addNotice(room,msg){room.state.notices.unshift({t:Date.now(),msg});room.state.notices=room.state.notices.slice(0,30);io.to(room.code).emit('notice',msg);}
 function emitRoom(room){
-  room.lastEmitAt=Date.now();room.lastActivity=room.lastEmitAt;
   room.state.connectedPlayers=room.sockets.filter(Boolean).length;
   // Send each player their own shop only; battle state and both gold balances stay shared.
   room.sockets.forEach((socketId,viewer)=>{if(!socketId)return;const view=JSON.parse(JSON.stringify(room.state));view.players.forEach((p,index)=>{if(index!==viewer)p.shop=[];});io.to(socketId).emit('gameState',view);});
@@ -283,7 +314,7 @@ function applyDamage(room,st, enemy, damage, heroUnit=null) {
     enemy.hp=0;
     st.players.forEach(p=>p.gold+=1);
     if(!enemy.isBoss&&!enemy.isSummon) st.regularKilled++;
-    if(heroUnit?.kind==='hero'&&!enemy.isBoss){const baseXp=({轻步兵:10,盾兵:15,骑兵:20,精锐怪:30,精锐步兵:30,精锐骑兵:40,重装盾兵:50}[enemy.type]||10);giveXp(st,heroUnit,baseXp);const helper=st.cells.map(c=>c.tile).find(t=>t?.kind==='hero'&&t.supportTargetId===heroUnit.id);if(helper)giveXp(st,helper,Math.floor(baseXp*.5));}
+    if(heroUnit?.kind==='hero'&&!enemy.isBoss){const baseXp=({轻步兵:10,盾兵:15,骑兵:20,精锐怪:30,精锐步兵:30,精锐骑兵:40,重装盾兵:50}[enemy.type]||10);giveXp(st,heroUnit,baseXp);}
     if(enemy.isBoss) awardBossXp(st,enemy,heroUnit);
     if(enemy.isBoss) addNoticeByState(st,`Boss「${enemy.name}」被击败！双方各获得1金币。`);
     else addNoticeByState(st,`${enemy.name}被击败，双方各获得1金币。`);
@@ -298,14 +329,8 @@ function awardBossXp(st,boss,killer){
   for(const c of st.cells) if(c.tile?.kind==='hero') heroes.push(c.tile);
   const totalDamage=Object.values(boss.damageByHero||{}).reduce((a,b)=>a+b,0);
   const killerIsHero=killer?.kind==='hero';
-  const supportedPair=heroes.map(helper=>({helper,target:heroes.find(h=>h.id===helper.supportTargetId)}))
-    .find(pair=>pair.target&&(boss.damageByHero[pair.target.id]||0)>0);
-  const helper=supportedPair?.helper||null;
   if(killerIsHero) giveXp(st,killer,Math.floor(pool*.2));
-  const extraAssist=helper&&killerIsHero&&supportedPair.target.id===killer.id?Math.floor(pool*.05):0;
-  const helperShare=helper?Math.floor(pool*.10)+extraAssist:0;
-  if(helper) giveXp(st,helper,helperShare);
-  const remaining=pool-(killerIsHero?Math.floor(pool*.2):0)-helperShare;
+  const remaining=pool-(killerIsHero?Math.floor(pool*.2):0);
   if(totalDamage>0){
     for(const h of heroes){const d=boss.damageByHero[h.id]||0;if(d>0)giveXp(st,h,Math.floor(remaining*d/totalDamage));}
   }
@@ -376,7 +401,7 @@ function heroAttack(room,st,unit,target,now){
     if(h.effect==='pierce'||h.effect==='mark')target.buffs.armorUntil=0;
     if(h.effect==='burn')target.buffs.burnUntil=now+3000;
     if(['command','aura','inspire','rangeAura','bossAura','wisdom'].includes(h.effect)){
-      const allies=st.cells.map(c=>c.tile).filter(t=>t&&t.id!==unit.id&&distance({x:unit.x,y:unit.y},{x:t.x,y:t.y})<=3.5);
+      const allies=st.cells.map(c=>c.tile).filter(t=>t&&t.id!==unit.id&&t.owner===unit.owner&&distance({x:unit.x,y:unit.y},{x:t.x,y:t.y})<=3.5);
       allies.forEach(a=>{a.buffs=a.buffs||{};a.buffs.boostUntil=now+5000;a.buffs.attackBoost=1.25;a.buffs.speedBoost=1.25;fxTargets.push({x:a.x,y:a.y});});
     }
     io.to(room.code).emit('heroSkillFx',{heroId:h.id,heroName:h.name,skill:h.skill,effect:h.effect,from,to,targets:fxTargets,at:now});
@@ -428,24 +453,15 @@ function tickRoom(room, now){
     if(st.wave===20){st.status='victory';st.phase='ended';addNoticeByState(st,'恭喜！成功守住20波，获得胜利！');}
     changed=true;
   }
-  if(changed && now-(room.lastTickEmitAt||0)>=400){room.lastTickEmitAt=now;emitRoom(room);}
+  if(changed)emitRoom(room);
 }
 
 function validRoomAction(socket, code){const r=rooms.get(String(code||'').toUpperCase());if(!r||socket.data.room!==r.code||socket.data.player==null)return null;return r;}
-function join(socket,code,room){const slot=room.sockets.findIndex(s=>!s);if(slot<0)return socket.emit('errorMsg','房间已满。');room.sockets[slot]=socket.id;socket.join(code);socket.data.room=code;socket.data.player=slot;socket.emit('roomJoined',{room:code,player:slot,token:room.rejoinTokens[slot]});emitRoom(room);if(room.sockets.filter(Boolean).length===2)addNotice(room,'两名玩家已加入！共用加宽S形公共道路，分别负责道路两侧的镜像建造区。');}
+function join(socket,code,room){const slot=room.sockets.findIndex(s=>!s);if(slot<0)return socket.emit('errorMsg','房间已满。');room.sockets[slot]=socket.id;socket.join(code);socket.data.room=code;socket.data.player=slot;socket.emit('roomJoined',{room:code,player:slot});emitRoom(room);if(room.sockets.filter(Boolean).length===2)addNotice(room,'两名玩家已加入！共用S形公共道路，分别负责道路两侧的镜像建造区。');}
 
 io.on('connection',socket=>{
-  socket.on('createRoom',()=>{let code;do{code=roomCode();}while(rooms.has(code));const room={code,state:newRoomState(),sockets:[null,null],rejoinTokens:[roomCode()+roomCode(),roomCode()+roomCode()],spawnQueue:[],nextSpawnAt:0,bossSpawnAt:0,lastActivity:Date.now()};rooms.set(code,room);join(socket,code,room);});
+  socket.on('createRoom',()=>{let code;do{code=roomCode();}while(rooms.has(code));const room={code,state:newRoomState(),sockets:[null,null],spawnQueue:[],nextSpawnAt:0,bossSpawnAt:0};rooms.set(code,room);join(socket,code,room);});
   socket.on('joinRoom',raw=>{const code=String(raw||'').trim().toUpperCase();const room=rooms.get(code);if(!room)return socket.emit('errorMsg','房间不存在，请检查房间号。');if(room.sockets.filter(Boolean).length>=2)return socket.emit('errorMsg','房间已满。');join(socket,code,room);});
-  socket.on('rejoinRoom',d=>{
-    const room=rooms.get(String(d?.room||'').toUpperCase());
-    const slot=Number(d?.player);
-    if(!room||!(slot===0||slot===1)||room.rejoinTokens?.[slot]!==d?.token)return socket.emit('errorMsg','重连失败，请重新加入房间。');
-    if(room.sockets[slot]&&room.sockets[slot]!==socket.id)return socket.emit('errorMsg','该玩家位置已被占用。');
-    room.sockets[slot]=socket.id;socket.join(room.code);socket.data.room=room.code;socket.data.player=slot;
-    socket.emit('roomJoined',{room:room.code,player:slot,token:room.rejoinTokens[slot],reconnected:true});emitRoom(room);
-    addNotice(room,`玩家${slot+1}已重新连接。`);
-  });
   socket.on('startWave',d=>{const r=validRoomAction(socket,d?.room);if(!r)return;const error=startWave(r);if(error)socket.emit('notice',error);emitRoom(r);});
   socket.on('refreshShop',d=>{const r=validRoomAction(socket,d?.room);if(!r)return;const st=r.state,p=socket.data.player,pl=st.players[p];if(st.status!=='playing')return socket.emit('notice','本局已经结束，不能刷新商店。');if(pl.gold<pl.refreshCost)return socket.emit('notice',`金币不足，需要${pl.refreshCost}金币。`);pl.gold-=pl.refreshCost;pl.refreshes++;const paid=pl.refreshCost;pl.refreshCost++;pl.shop=makeShop(st.heroPool,st);addNotice(r,`玩家${p+1}刷新了自己的商店，花费${paid}金币。`);emitRoom(r);});
   socket.on('claimOffer',d=>{const r=validRoomAction(socket,d?.room);if(!r)return;const st=r.state,p=socket.data.player,pl=st.players[p];if(st.status!=='playing')return socket.emit('notice','本局已经结束，不能操作地图。');const offer=pl.shop.find(o=>o.id===d.offerId);if(!offer)return socket.emit('notice','这个商品已经不在商店里了。');
@@ -466,16 +482,6 @@ io.on('connection',socket=>{
     if(tile.kind==='letter')checkHeroMerge(st,p,c.y);
     addNotice(r,offer.kind==='unit'?`玩家${p+1}放置了${offer.value}。`:`玩家${p+1}放置了字卡「${offer.value}」。`);emitRoom(r);
   });
-  socket.on('discardLetter',d=>{
-    const r=validRoomAction(socket,d?.room);if(!r)return;
-    const st=r.state,p=socket.data.player;
-    if(st.status!=='playing')return socket.emit('notice','本局已经结束，不能操作地图。');
-    const c=st.cells.find(c=>c.id===d.cellId);
-    if(!c||c.owner!==p||!c.tile||c.tile.kind!=='letter')return socket.emit('notice','回收桶只能丢弃自己区域内未合成的英雄字卡。');
-    const ch=c.tile.char;c.tile=null;
-    addNotice(r,`玩家${p+1}丢弃了字卡「${ch}」，不返还金币。`);
-    emitRoom(r);
-  });
   socket.on('moveUnit',d=>{const r=validRoomAction(socket,d?.room);if(!r)return;const st=r.state,p=socket.data.player;if(st.status!=='playing')return;const from=st.cells.find(c=>c.id===d.from),to=st.cells.find(c=>c.id===d.to);if(!from||!to||from.owner!==p||to.owner!==p||!from.tile||!to.open||PATH_SET.has(cellKey(to.x,to.y)))return socket.emit('notice','只能移动自己区域内的单位到空的已开荒格子。');
     if(!to.tile){to.tile=from.tile;from.tile=null;to.tile.x=to.x;to.tile.y=to.y;if(to.tile.kind==='letter')checkHeroMerge(st,p,to.y);emitRoom(r);return;}
     const a=from.tile,b=to.tile;
@@ -487,13 +493,8 @@ io.on('connection',socket=>{
     if(from.tile.kind==='letter')checkHeroMerge(st,p,from.y);if(to.tile.kind==='letter')checkHeroMerge(st,p,to.y);
     addNotice(r,'已交换两个格子中的单位。');emitRoom(r);
   });
-  socket.on('assignSupport',d=>{const r=validRoomAction(socket,d?.room);if(!r)return;const st=r.state,p=socket.data.player;const a=st.cells.find(c=>c.id===d.supporter),b=st.cells.find(c=>c.id===d.target);if(!a?.tile||!b?.tile||a.owner!==p||b.owner!==p||a.tile.kind!=='hero'||b.tile.kind!=='hero'||a.tile.id===b.tile.id)return socket.emit('notice','请选择两名自己的英雄建立辅助关系。');a.tile.supportTargetId=b.tile.id;addNotice(r,`${a.tile.name}开始辅助${b.tile.name}。`);emitRoom(r);});
   socket.on('disconnect',()=>{const code=socket.data.room,room=rooms.get(code);if(!room)return;const p=socket.data.player;if(p!=null&&room.sockets[p]===socket.id)room.sockets[p]=null;addNotice(room,`玩家${(p??0)+1}断开连接，房间暂时保留。`);emitRoom(room);});
 });
 setInterval(()=>{const now=Date.now();for(const room of rooms.values())tickRoom(room,now);},200);
 const PORT=process.env.PORT||3000;
-server.keepAliveTimeout=65000;
-server.headersTimeout=66000;
-server.listen(PORT,'0.0.0.0',()=>console.log(`赵云与阿斗 V2 listening on ${PORT}`));
-// Drop abandoned empty rooms after two hours to prevent unbounded memory growth.
-setInterval(()=>{const now=Date.now();for(const [code,room] of rooms){if(!room.sockets.some(Boolean)&&now-(room.lastActivity||room.state.createdAt)>2*60*60*1000)rooms.delete(code);}},10*60*1000).unref();
+server.listen(PORT,()=>console.log(`赵云与阿斗 server listening on ${PORT}`));
