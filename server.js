@@ -489,13 +489,26 @@ io.on('connection',socket=>{
   socket.on('discardOffer',d=>{
     const r=validRoomAction(socket,d?.room);if(!r)return;
     const st=r.state,p=socket.data.player,pl=st.players[p];
-    if(st.status!=='playing')return socket.emit('notice','本局已经结束，不能回收商品。');
-    const offer=pl.shop.find(o=>o.id===d.offerId);
-    if(!offer)return socket.emit('notice','这张商品卡已经不在商店里了。');
-    if(offer.kind!=='letter')return socket.emit('notice','回收桶只能回收英雄文字卡，不能回收基础兵或铲子。');
-    pl.shop=pl.shop.filter(o=>o.id!==offer.id);
-    addNotice(r,`玩家${p+1}回收了英雄字卡「${offer.value}」，不返还金币。`);
-    emitRoom(r);
+    if(st.status!=='playing')return socket.emit('notice','本局已经结束，不能回收卡片。');
+    // 商店中的英雄文字卡
+    if(d?.offerId){
+      const offer=pl.shop.find(o=>o.id===d.offerId);
+      if(!offer)return socket.emit('notice','这张商品卡已经不在商店里了。');
+      if(offer.kind!=='letter')return socket.emit('notice','回收桶只能回收英雄文字卡，不能回收基础兵或铲子。');
+      pl.shop=pl.shop.filter(o=>o.id!==offer.id);
+      addNotice(r,`玩家${p+1}回收了商店英雄字卡「${offer.value}」，不返还金币。`);
+      emitRoom(r);return;
+    }
+    // 已放置在棋盘上的、尚未合成英雄的单张文字卡
+    if(d?.cellId){
+      const cell=st.cells.find(c=>c.id===d.cellId);
+      if(!cell||cell.owner!==p||!cell.tile||cell.tile.owner!==p)return socket.emit('notice','只能回收自己建造区里的卡片。');
+      if(cell.tile.kind!=='letter')return socket.emit('notice','只能回收尚未合成英雄的文字卡；基础兵和完整英雄不能回收。');
+      const ch=cell.tile.char;cell.tile=null;
+      addNotice(r,`玩家${p+1}回收了棋盘上的英雄字卡「${ch}」，不返还金币。`);
+      emitRoom(r);return;
+    }
+    socket.emit('notice','请先选择商店或棋盘上的英雄文字卡。');
   });
   socket.on('moveUnit',d=>{const r=validRoomAction(socket,d?.room);if(!r)return;const st=r.state,p=socket.data.player;if(st.status!=='playing')return;const from=st.cells.find(c=>c.id===d.from),to=st.cells.find(c=>c.id===d.to);if(!from||!to||from.owner!==p||to.owner!==p||!from.tile||!to.open||PATH_SET.has(cellKey(to.x,to.y)))return socket.emit('notice','只能移动自己区域内的单位到空的已开荒格子。');
     if(!to.tile){to.tile=from.tile;from.tile=null;to.tile.x=to.x;to.tile.y=to.y;if(to.tile.kind==='letter')checkHeroMerge(st,p,to.y);emitRoom(r);return;}
