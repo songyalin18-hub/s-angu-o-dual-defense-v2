@@ -134,13 +134,13 @@ function render(){if(!state||player===null)return;
   $('goldLabel').textContent=`金币 ${state.players[player].gold}`;
   $('refreshBtn').textContent=`刷新 · ${state.players[player].refreshCost}金币`;
   $('refreshBtn').disabled=state.players[player].gold<state.players[player].refreshCost||state.status!=='playing';
-  $('waveBtn').textContent=state.wave===0?'开始第1波':state.wave>=20?'已完成20波':state.phase==='active'?'本波进行中':`开始第${state.wave+1}波`;
+  $('waveBtn').textContent=state.wave===0?'开始第1波':state.wave>=25?'已完成25波':state.phase==='active'?'本波进行中':`开始第${state.wave+1}波`;
   $('waveBtn').disabled=state.phase==='active'||state.status!=='playing'||(state.connectedPlayers||0)<2;
   renderPlayers();renderBoard();renderShop();renderBoss();renderNotices();renderSelection();
   $('ownerLabel').textContent=`中央弯曲公共道路 · 道路两侧镜像建造区 · 在线 ${state.connectedPlayers||0}/2`;
   $('heroPool').textContent=(state.heroPool||[]).map(h=>h.name).join('、');
   if(state.status==='victory'||state.status==='defeat'){
-    $('endOverlay').classList.remove('hidden');$('endTitle').textContent=state.status==='victory'?'守城成功！':'城门失守';$('endIcon').textContent=state.status==='victory'?'🏆':'⚔️';$('endText').textContent=state.status==='victory'?'你们成功守住了全部20波！':(state.gameOverReason||'城门耐久归零，本局失败。');
+    $('endOverlay').classList.remove('hidden');$('endTitle').textContent=state.status==='victory'?'守城成功！':'城门失守';$('endIcon').textContent=state.status==='victory'?'🏆':'⚔️';$('endText').textContent=state.status==='victory'?'你们成功守住了全部25波！':(state.gameOverReason||'城门耐久归零，本局失败。');
   }
 }
 function renderPlayers(){const box=$('players');box.innerHTML='';state.players.forEach((p,i)=>{const d=make('div','player'+(i===player?' me':''));const a=make('div','playerline');a.append(make('span',``,`玩家${i+1}${i===player?'（你）':''}`),make('span','',`🪙 ${p.gold}`));const b=make('div','ownerTag',i===0?'负责道路上侧建造区':'负责道路下侧建造区');d.append(a,b);box.append(d);});}
