@@ -120,6 +120,13 @@ const BOSS_POOLS = {
     {name:'韩遂',skill:'西凉合围',desc:'召唤精锐骑兵从道路两侧夹击',effect:'alliance',cooldown:15000},
     {name:'蹋顿',skill:'乌桓铁骑',desc:'召唤高速乌桓骑兵并提升其冲锋能力',effect:'steppeRide',cooldown:15000},
     {name:'彻里吉',skill:'羌王铁阵',desc:'建立重骑铁阵并获得强力护盾',effect:'ironCavalry',cooldown:16000},
+  ],
+  25: [
+    {name:'董卓',skill:'暴虐乱世',desc:'恢复自身生命并召唤精锐援军',effect:'feast',cooldown:18000},
+    {name:'吕布',skill:'天下无双',desc:'进入最终狂暴阶段并召唤精锐援军',effect:'finalRage',cooldown:17000},
+    {name:'张角',skill:'黄天终局',desc:'召唤黄巾军并压制我方火力',effect:'yellowArmy',cooldown:15000},
+    {name:'袁绍',skill:'河北总动员',desc:'布下军阵并强化随从',effect:'warFormation',cooldown:16000},
+    {name:'孟获',skill:'七擒不屈',desc:'首次被击败后复活一次',effect:'revive',cooldown:20000}
   ]
 };
 const BASE = {
@@ -140,7 +147,7 @@ const ENEMY_BASE={
 const ENEMY_HP_SCALE=[1,1.12,1.28,1.48,1.72];
 const ENEMY_DEF_ADD=[0,1,2,3,4];
 const ENEMY_SPEED_SCALE=[1,1.02,1.04,1.06,1.08];
-const WAVE_COUNTS = Array.from({length:20},(_,i)=>Math.min(10+i*5,100));
+const WAVE_COUNTS = Array.from({length:25},(_,i)=>Math.min(10+i*5,100));
 // 前期先让玩家熟悉轻步兵，再逐步加入盾兵、骑兵和精锐/重装单位。
 const ENEMY_WEIGHTS_BY_STAGE=[
   {'轻步兵':100},
@@ -150,7 +157,7 @@ const ENEMY_WEIGHTS_BY_STAGE=[
   {'轻步兵':20,'骑兵':15,'盾兵':20,'精锐步兵':20,'精锐骑兵':15,'重装盾兵':10},
   {'轻步兵':15,'骑兵':14,'盾兵':18,'精锐步兵':21,'精锐骑兵':18,'重装盾兵':14}
 ];
-const BOSS_XP = {5:150,10:250,15:400,20:600};
+const BOSS_XP = {5:150,10:250,15:400,20:600,25:800};
 const rooms = new Map();
 const rand = arr => arr[Math.floor(Math.random()*arr.length)];
 const pickN = (arr,n) => [...arr].sort(()=>Math.random()-.5).slice(0,n);
@@ -256,9 +263,9 @@ function spawnBoss(st,wave) {
   let choices=pool.filter(b=>!st.usedBosses.includes(b.name)); if(!choices.length) choices=pool;
   const b={...rand(choices)}; st.usedBosses.push(b.name);
   // Boss 的血量与防御按队伍成长逐段提升；避免高防御让低等级单位只造成保底1点伤害。
-  const hp=({5:4160,10:8000,15:15200,20:25600}[wave]||4160); // Boss血量降低20%
-  const defense=({5:14,10:19,15:26,20:34}[wave]||14);
-  const bossSpeedFactor=({5:0.78,10:0.68,15:0.58,20:0.48}[wave]||0.48); // 后期Boss进一步减速
+  const hp=({5:4160,10:8000,15:15200,20:25600,25:34000}[wave]||4160); // Boss血量降低20%
+  const defense=({5:14,10:19,15:26,20:34,25:40}[wave]||14);
+  const bossSpeedFactor=({5:0.78,10:0.68,15:0.58,20:0.48,25:0.38}[wave]||0.38); // 后期Boss进一步减速
   const bossBaseSpeed=(.27+wave*.004)*bossSpeedFactor;
   const boss={id:'e'+(st.nextEnemyId++),name:b.name,type:'Boss',hp,maxHp:hp,pathPos:0,speed:bossBaseSpeed,baseSpeed:bossBaseSpeed,isBoss:true,isSummon:false,defense,skill:b.skill,skillDesc:b.desc,skillEffect:b.effect,skillCooldown:b.cooldown,skillReadyAt:Date.now()+6000,damageByHero:{},buffs:{},revived:false,phase70:false,phase30:false};
   st.enemies.push(boss);st.bossName=b.name;st.bossSkill=b.skill;
@@ -270,12 +277,12 @@ function startWave(room) {
   if(room.sockets.filter(Boolean).length<2) return '需要两名玩家都加入后才能开始。';
   if(st.status!=='playing') return '本局已经结束。';
   if(st.phase==='active') return '当前波次还没有结束。';
-  if(st.wave>=20) return '已经完成全部20波。';
+  if(st.wave>=25) return '已经完成全部25波。';
   st.wave++;
   st.phase='active';st.enemies=[];st.bossName=null;st.bossSkill=null;
   const count=WAVE_COUNTS[st.wave-1]; st.currentWaveRegular=count;st.regularSpawned=0;st.regularKilled=0;
   room.spawnQueue=Array.from({length:count},()=>({type:rollEnemyType(st.wave)}));
-  room.nextSpawnAt=Date.now()+500;room.bossSpawnAt=[5,10,15,20].includes(st.wave)?Date.now()+2500:0;
+  room.nextSpawnAt=Date.now()+500;room.bossSpawnAt=[5,10,15,20,25].includes(st.wave)?Date.now()+2500:0;
   st.bossSpawned=false;st.bossPending=!!room.bossSpawnAt;
   addNotice(room,`第${st.wave}波开始！普通怪 ${count} 只${room.bossSpawnAt?'，Boss即将出现':''}。`);
   return null;
@@ -435,8 +442,8 @@ function tickRoom(room, now){
     if(e.hp<=0)continue;
     if(e.buffs?.speedUntil&&now>=e.buffs.speedUntil){e.speed=e.baseSpeed;delete e.buffs.speedUntil;}
     if(e.isBoss){
-      if(st.wave===20&&!e.phase70&&e.hp<=e.maxHp*.7){e.phase70=true;useBossSkill(room,st,e,now);}
-      if(st.wave===20&&!e.phase30&&e.hp<=e.maxHp*.3){e.phase30=true;e.speed=e.baseSpeed*1.1;e.buffs.speedUntil=now+12000;summonAdds(st,e,3,'精锐怪',.55);addNoticeByState(st,`${e.name}进入最终狂暴阶段！`);}
+      if(st.wave===25&&!e.phase70&&e.hp<=e.maxHp*.7){e.phase70=true;useBossSkill(room,st,e,now);}
+      if(st.wave===25&&!e.phase30&&e.hp<=e.maxHp*.3){e.phase30=true;e.speed=e.baseSpeed*1.1;e.buffs.speedUntil=now+12000;summonAdds(st,e,3,'精锐怪',.55);addNoticeByState(st,`${e.name}进入最终狂暴阶段！`);}
       if(now>=(e.skillReadyAt||Infinity))useBossSkill(room,st,e,now);
     }
     if(e.buffs?.burnUntil>now){e.hp-=Math.max(1,Math.round(e.maxHp*.008));if(e.hp<=0){e.hp=0;st.players.forEach(p=>p.gold+=1);addNoticeByState(st,`${e.name}被灼烧击败，双方各获得1金币。`);}}
@@ -454,7 +461,7 @@ function tickRoom(room, now){
   st.enemies=st.enemies.filter(e=>e.hp>0);
   if(st.status==='playing'&&room.spawnQueue.length===0&&st.enemies.length===0&&(!room.bossSpawnAt||st.bossSpawned)){
     st.phase='cleared';addNoticeByState(st,`第${st.wave}波全部清除！可以开始下一波。`);
-    if(st.wave===20){st.status='victory';st.phase='ended';addNoticeByState(st,'恭喜！成功守住20波，获得胜利！');}
+    if(st.wave===25){st.status='victory';st.phase='ended';addNoticeByState(st,'恭喜！成功守住25波，获得胜利！');}
     changed=true;
   }
   if(changed)emitRoom(room);
